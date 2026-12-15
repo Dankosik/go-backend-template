@@ -26,10 +26,7 @@ func GuardHTTP(next http.Handler, maxInFlight int, fail func(http.ResponseWriter
 			case slots <- struct{}{}:
 				defer func() { <-slots }()
 			default:
-				if r.ProtoMajor == 1 && r.ContentLength != 0 {
-					w.Header().Set("Connection", "close")
-					_ = http.NewResponseController(w).SetReadDeadline(time.Now())
-				}
+				SkipHTTP1BodyDrain(w, r)
 				fail(w, r, http.StatusServiceUnavailable)
 				return
 			}
@@ -51,6 +48,13 @@ func GuardHTTP(next http.Handler, maxInFlight int, fail func(http.ResponseWriter
 		}()
 		next.ServeHTTP(trackCommit(w, &committed), r)
 	})
+}
+
+func SkipHTTP1BodyDrain(w http.ResponseWriter, r *http.Request) {
+	if r.ProtoMajor == 1 && r.ContentLength != 0 {
+		w.Header().Set("Connection", "close")
+		_ = http.NewResponseController(w).SetReadDeadline(time.Now())
+	}
 }
 
 type controllerWriter struct{ http.ResponseWriter }
