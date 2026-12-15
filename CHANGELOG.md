@@ -2,7 +2,7 @@
 
 Template tags identify source snapshots. Track deployed service versions separately.
 
-## Unreleased
+## 1.4.0 · 2026-12-15
 
 - Review updates to a generated HTTP project with `just upgrade-project <path> <original-service>`. The target checkout generates a private patch and detects conflicts without modifying the product.
 
@@ -17,6 +17,10 @@ Template tags identify source snapshots. Track deployed service versions separat
 - Orders now asks for an authorized buyer on each create or replay. Update internal `httpapi.New` callers to pass an access function. The local demo still uses `demo-buyer` and refuses production startup.
 - Orders uses the shared HTTP guard to log panics once and abort interrupted problem responses. Tests cover Catalog and Orders recovery without exposing panic details. No database or protobuf migration is required.
 - The full template checks server and telemetry test suites for leaked goroutines and verifies the default filter for new metrics. See [choosing dependencies](docs/stack.md) for adoption criteria and compatibility checks.
+- OTLP now reports Go runtime metrics through the existing reader. Review [resource sizing and rollback](docs/runtime.md) in the template and in generated projects.
+- New HTTP services include handler tests for missing, blank and valid names. CI restores Go caches before mise installs the pinned tools.
+
+No database migration or protobuf change is required. Roll back each command with its previous image and matching settings. Keep the prior template revision until the product upgrade has passed review and verification.
 
 ## 1.3.0 · 2026-12-15
 
