@@ -73,10 +73,7 @@ func Start(ctx context.Context, service, version, endpoint string) (func(context
 	}
 	tp := sdktrace.NewTracerProvider(traceOpts...)
 	mp := sdkmetric.NewMeterProvider(metricOpts...)
-	otel.SetTracerProvider(tp)
-	otel.SetMeterProvider(mp)
-	otel.SetTextMapPropagator(propagation.TraceContext{})
-	return func(ctx context.Context) error {
+	shutdown := func(ctx context.Context) error {
 		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
 		terr := tp.Shutdown(ctx)
@@ -95,7 +92,17 @@ func Start(ctx context.Context, service, version, endpoint string) (func(context
 			return errors.New("telemetry: exporter shutdown failed")
 		}
 		return nil
-	}, nil
+	}
+	if c.base != nil {
+		if err := registerRuntimeMetrics(mp.Meter("example.com/shop/internal/platform/observe")); err != nil {
+			_ = shutdown(ctx)
+			return nil, errors.New("telemetry: cannot initialize runtime metrics")
+		}
+	}
+	otel.SetTracerProvider(tp)
+	otel.SetMeterProvider(mp)
+	otel.SetTextMapPropagator(propagation.TraceContext{})
+	return shutdown, nil
 }
 
 func FlushStep(flush func(context.Context) error) server.Step {

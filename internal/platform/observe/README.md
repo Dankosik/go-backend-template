@@ -45,3 +45,19 @@ Pool metrics have no pool, host or database labels. Compare `pgxpool.acquired_co
 The wildcard view filters attributes before aggregation. Keep a restrictive fallback when introducing a specialized view. Unmatched instruments can otherwise use the SDK default and retain private labels. Extend [TestTransportTelemetry](telemetry_test.go) to check a permitted outcome and a private marker in the actual OTLP payload. Verify both the expected totals and the absence of unwanted labels.
 
 The current span limits discard links, events and attributes. If a public HTTP endpoint starts a fresh trace or a worker links a batch of messages, test the exported relationship as well as propagation. Review the link count, linked trace state and attributes before relaxing limits.
+
+## Go runtime
+
+With OTLP enabled, the existing reader samples [runtime/metrics](https://pkg.go.dev/runtime/metrics) at collection time. These process measurements carry no point attributes. Use a distinct `SERVICE_INSTANCE_ID` for each replica. The `go.*` names follow [OpenTelemetry's Go conventions](https://opentelemetry.io/docs/specs/semconv/runtime/go-metrics/). The `shop.go.*` names are local extensions.
+
+| Signals | Interpretation |
+|---|---|
+| `go.processor.limit`, `go.config.gogc`, `go.memory.limit` | Effective parallelism, configured heap growth percentage and soft limit in bytes. Disabled GOGC and unlimited memory omit the corresponding point. Numeric zero is valid. Values above 100 retain the configured percentage. |
+| `go.memory.used`, `shop.go.memory.gc.live`, `go.memory.gc.goal` | Runtime total minus released heap pages, live heap at the last GC and current heap goal, all in bytes. Compare with container usage separately. |
+| `go.memory.allocated`, `go.memory.gc.cycles` | Allocated bytes and completed cycles. Compare rates at similar traffic. |
+| `shop.go.gc.cpu.time`, `shop.go.gc.mark.idle.time`, `shop.go.gc.mark.assist.time` | Estimated GC CPU seconds. Total already includes idle marking and allocation assists. |
+| `shop.go.gc.limiter.last_enabled_cycle` | Last GC cycle with CPU limiting. Zero means never. Investigate increases alongside memory pressure and latency. |
+| `go.goroutine.count`, `shop.go.goroutine.runnable`, `shop.go.thread.count` | Live goroutines, approximate runnable goroutines waiting for execution and Go-owned OS threads. |
+| `shop.go.mutex.wait.time` | Total seconds spent waiting on mutexes across goroutines. |
+
+Allocation, cycle, CPU and mutex counters export cumulative values by default. Check the exporter's temporality before calculating rates. Account for process restarts before combining replicas.
