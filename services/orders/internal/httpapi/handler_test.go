@@ -362,6 +362,55 @@ func TestSlowBodyOverHTTP(t *testing.T) {
 	}
 }
 
+func TestOperationTimeoutPreservesHTTP1Connection(t *testing.T) {
+	h := httpapi.New(createFunc(func(ctx context.Context, key orders.RequestKey, _ orders.CreateInput) (orders.Draft, error) {
+		if key.Key == "slow" {
+			<-ctx.Done()
+			return orders.Draft{}, ctx.Err()
+		}
+		return orders.Draft{ID: "ord_next"}, nil
+	}), grant("buyer"), 100*time.Millisecond)
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h.ServeHTTP(w, r)
+		if r.Header.Get("Idempotency-Key") == "slow" {
+			select {
+			case <-r.Context().Done():
+			case <-time.After(100 * time.Millisecond):
+			}
+		}
+	}))
+	defer s.Close()
+	dialer := net.Dialer{Timeout: time.Second}
+	conn, err := dialer.DialContext(t.Context(), "tcp", s.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	if err := conn.SetDeadline(time.Now().Add(4 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	reader := bufio.NewReader(conn)
+	for _, tc := range []struct {
+		key  string
+		want int
+	}{{"slow", 504}, {"next", 201}} {
+		req := request(validBody)
+		req.Header.Set("Idempotency-Key", tc.key)
+		if err := req.Write(conn); err != nil {
+			t.Fatal(err)
+		}
+		resp, err := http.ReadResponse(reader, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if err != nil || resp.StatusCode != tc.want {
+			t.Fatalf("%s: got %d %s, error %v, want %d", tc.key, resp.StatusCode, body, err, tc.want)
+		}
+	}
+}
+
 type brokenReply struct {
 	*httptest.ResponseRecorder
 	writes int

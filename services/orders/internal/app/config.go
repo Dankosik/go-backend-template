@@ -5,16 +5,14 @@ import (
 	"net"
 	"time"
 
-	"example.com/shop/internal/platform/pg"
+	"example.com/shop/internal/platform/bootstrap/pgapp"
+	"example.com/shop/internal/platform/grpcx"
 	"example.com/shop/internal/platform/server"
 	"google.golang.org/grpc/credentials"
-	"google.golang.org/grpc/credentials/insecure"
 )
 
 type config struct {
-	server.Settings
-	db                             pg.Settings
-	collector                      string
+	pgapp.Config
 	addr, target                   string
 	requestTimeout, catalogTimeout time.Duration
 	transport                      credentials.TransportCredentials
@@ -23,13 +21,7 @@ type config struct {
 func loadConfig() (config, error) {
 	var c config
 	var err error
-	if c.Settings, err = server.Load("127.0.0.1:8082"); err != nil {
-		return c, err
-	}
-	if c.db, err = pg.LoadSettings(); err != nil {
-		return c, err
-	}
-	if c.collector, err = server.CollectorEndpoint(c.Local); err != nil {
+	if c.Config, err = pgapp.Load("orders", "127.0.0.1:8082"); err != nil {
 		return c, err
 	}
 	if !c.Local {
@@ -54,15 +46,6 @@ func loadConfig() (config, error) {
 	if c.catalogTimeout >= c.requestTimeout {
 		return c, errors.New("CATALOG_TIMEOUT must be shorter than REQUEST_TIMEOUT")
 	}
-	identity, err := server.TLS(c.Local)
-	if err != nil {
-		return c, err
-	}
-	if identity != nil {
-		identity.ServerName = host
-		c.transport = credentials.NewTLS(identity)
-	} else {
-		c.transport = insecure.NewCredentials()
-	}
-	return c, nil
+	c.transport, err = grpcx.ClientCredentials(c.Local, host)
+	return c, err
 }

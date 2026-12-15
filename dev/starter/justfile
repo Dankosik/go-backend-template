@@ -1,6 +1,7 @@
 import 'dev/common.just'
 
-extra_go_dirs := ""
+go_dirs := "services internal"
+shared_packages := ""
 check_tags := "integration,smoke"
 export IMAGE_PREFIX := env_var_or_default("IMAGE_PREFIX", "app")
 
@@ -13,7 +14,7 @@ run name command="":
     @source dev/service.sh; select_local_service "$1" "$2"; run_service "${targets[0]}"
 
 fmt:
-    gofmt -w services internal/platform
+    gofmt -w {{ go_dirs }}
 
 smoke:
     @source dev/service.sh; reset_smoke

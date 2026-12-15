@@ -66,6 +66,18 @@ linters:
               desc: Inject a domain operation instead of using pgx in a transport
             - pkg: database/sql
               desc: Keep SQL in the storage adapter
+        shared:
+          files:
+            - '**/internal/shared/*.go'
+            - '**/internal/shared/**/*.go'
+            - '!$test'
+          allow:
+            - $gostd
+          deny:
+            - pkg: net/http
+              desc: Keep HTTP in transport adapters
+            - pkg: database/sql
+              desc: Keep SQL in storage adapters
     errcheck:
       check-blank: false
       check-type-assertions: false

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"log/slog"
 	"regexp"
+
+	"example.com/shop/internal/shared/productid"
 )
 
 type Repository interface {
@@ -25,7 +27,7 @@ type Service struct {
 func New(repo Repository, catalog Catalog) *Service { return &Service{repo: repo, catalog: catalog} }
 
 func (s *Service) Create(ctx context.Context, key RequestKey, input CreateInput) (Draft, error) {
-	if !ValidRequestToken(key.BuyerID) || !ValidRequestToken(key.Key) || !ValidProductID(input.ProductID) ||
+	if !ValidRequestToken(key.BuyerID) || !ValidRequestToken(key.Key) || !productid.Valid(input.ProductID) ||
 		input.ExpectedPriceMinor < 0 || !ValidCurrencyCode(input.Currency) {
 		return Draft{}, ErrInvalidRequest
 	}
@@ -87,7 +89,5 @@ var (
 )
 
 func ValidRequestToken(s string) bool { return tokenPattern.MatchString(s) }
-
-func ValidProductID(id string) bool { return tokenPattern.MatchString(id) }
 
 func ValidCurrencyCode(code string) bool { return currencyPattern.MatchString(code) }

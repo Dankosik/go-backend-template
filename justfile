@@ -1,7 +1,8 @@
 import 'dev/common.just'
 
-extra_go_dirs := "tests"
 check_tags := "integration,smoke"
+go_dirs := "services internal/platform internal/shared tests"
+shared_packages := "internal/shared/productid"
 
 default:
     @just --list
@@ -21,6 +22,9 @@ upgrade-project project name:
 
 check-starter mode="smoke":
     @bash dev/check-starter.sh "$1"
+
+check-profiles mode="full":
+    @bash dev/check-profiles.sh "$1"
 
 up:
     docker compose -f dev/compose.yaml up -d --wait db
@@ -45,7 +49,7 @@ demo:
     @bash dev/demo.sh
 
 fmt:
-    gofmt -w services internal/platform tests
+    gofmt -w {{ go_dirs }}
     buf format -w
 
 generate:
@@ -83,6 +87,7 @@ verify base="HEAD":
     go test -count=1 -race ./...
     just integration
     @bash dev/check-starter.sh auto "$1"
+    @git diff --quiet "$1" -- dev/profiles dev/check-profiles.sh dev/new-service.sh dev/http/main.go.tmpl internal/platform api/proto/example || { [[ $? == 1 ]] && just check-profiles check; }
     just images
     just smoke
     just smoke-runtime
@@ -90,7 +95,7 @@ verify base="HEAD":
 
 pr base:
     @base=$(git rev-parse --verify --end-of-options "$1^{commit}"); [[ $base == "$1" ]] || { echo "Provide the full PR base commit SHA." >&2; exit 2; }
-    shellcheck dev/*.sh
+    shellcheck dev/*.sh dev/profiles/*.sh
     just doctor
     just verify "$1"
     just matrix "$1"

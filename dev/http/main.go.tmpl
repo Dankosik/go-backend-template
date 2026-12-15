@@ -1,21 +1,10 @@
 package main
 
 import (
-	"context"
-	"log/slog"
-	"os"
-	"os/signal"
-	"syscall"
-
-	"__MODULE__/services/__SERVICE__/internal/app"
+	"__MODULE__/internal/platform/bootstrap"
+	app "__MODULE__/services/__SERVICE__/internal/__APP__"
 )
 
 func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	err := app.Run(ctx)
-	stop()
-	if err != nil {
-		slog.Error(err.Error())
-		os.Exit(1)
-	}
+	bootstrap.Main(app.Run)
 }

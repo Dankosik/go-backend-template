@@ -1,0 +1,51 @@
+package httpapi
+
+import (
+	"context"
+	"net/http"
+	"net/url"
+	"time"
+	"unicode/utf8"
+
+	"__MODULE__/internal/platform/httpx"
+)
+
+func New(validate func(context.Context, string) (bool, error), timeout time.Duration) http.Handler {
+	return httpx.WithTimeout(timeout, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := r.Context()
+		w.Header().Set("Cache-Control", "no-store")
+		if r.URL.EscapedPath() != "/validate" {
+			httpx.RejectBeforeRead(w, r, 404, "not_found", "No such route.")
+			return
+		}
+		var input struct {
+			Name string `json:"name"`
+		}
+		switch r.Method {
+		case http.MethodGet, http.MethodHead:
+			values, err := url.ParseQuery(r.URL.RawQuery)
+			if err != nil || len(values["name"]) != 1 || !utf8.ValidString(values.Get("name")) {
+				httpx.RejectBeforeRead(w, r, 400, "invalid_request", "Provide a single UTF-8 name.")
+				return
+			}
+			input.Name = values.Get("name")
+		case http.MethodPost:
+			if !httpx.ReadJSON(ctx, w, r, 16<<10, &input, "Provide a name.") {
+				return
+			}
+		default:
+			w.Header().Set("Allow", "GET, HEAD, POST")
+			httpx.RejectBeforeRead(w, r, 405, "method_not_allowed", "Use GET, HEAD or POST.")
+			return
+		}
+		ok, err := validate(ctx, input.Name)
+		switch {
+		case ctx.Err() != nil || err != nil:
+			httpx.Problem(ctx, w, 503, "unavailable", "Validation unavailable.")
+		case !ok:
+			httpx.Problem(ctx, w, 400, "invalid_request", "Provide a valid name.")
+		default:
+			w.WriteHeader(http.StatusNoContent)
+		}
+	}))
+}

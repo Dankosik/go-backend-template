@@ -59,7 +59,7 @@ func TestBusyPoolSignals(t *testing.T) {
 			_ = stop(ctx)
 		}
 	}()
-	pool, err := pg.Open(ctx, os.Getenv("ORDERS_DATABASE_URL"), 1)
+	pool, err := pg.Open(ctx, pg.Settings{DatabaseURL: os.Getenv("ORDERS_DATABASE_URL"), MaxConns: 1}, true)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -2,9 +2,13 @@
 
 ## Wiring and lifecycle
 
+[bootstrap.Run](../bootstrap/app.go) and [pgapp.Run](../bootstrap/pgapp/app.go) own startup and flush in the full template. Use [httpx](../httpx/server.go), [grpcx](../grpcx) and [httpclient](../httpclient/client.go) for instrumented transports. Pass the incoming request context to every downstream call. The HTTP-only standalone project copies the signal entry point and uses logging without the exporter SDK.
+
+When wiring a custom command directly, follow the same order.
+
 1. For JSON logging alone, use [logging.Logger](../logging/logger.go). It works without the SDK or a collector. Pass the request context to RPCs and `InfoContext` or `ErrorContext`. An active span supplies `trace_id` and `span_id`.
 2. For traces and metrics, read the endpoint with `server.CollectorEndpoint`. Call `observe.Start` once before creating `otelhttp` and `otelgrpc` handlers. An empty endpoint keeps trace correlation and disables export.
-3. With export enabled and a single process-lifetime pool, call [pgmetrics.Record](../pgmetrics/pool.go) once after `pg.Open` or `pg.OpenVerified` succeeds. It uses `otelpgx.RecordStats` without tracing SQL. The meter provider retains the observer until shutdown. Do not register rotating pools.
+3. With export enabled and a single process-lifetime pool, call [pgmetrics.Record](../pgmetrics/pool.go) once after `pg.Open` succeeds. It uses `otelpgx.RecordStats` without tracing SQL. The meter provider retains the observer until shutdown. Do not register rotating pools.
 4. Drain requests and close outgoing clients. Pass the stop function returned by `observe.Start` to `observe.FlushStep` before the database close step. Final export gets at most five seconds within the remaining shutdown budget. A timeout earlier in shutdown can still prevent export. Unsent data may be lost.
 
 Set `OTEL_EXPORTER_OTLP_ENDPOINT` to a trusted OTLP/HTTP base URL without credentials, query or fragment. Exporters append `/v1/traces` and `/v1/metrics` to the path. HTTPS is required outside local mode. Startup does not require a collector connection. Export failure alone does not affect readiness.
@@ -26,7 +30,7 @@ Only enable export once per process. The SDK can read environment settings again
 
 ## Data boundaries
 
-The logger preserves message text. Use fixed event names and keep request data and raw errors out of messages. Only top-level `status` (integer HTTP code 100–599) and `duration` (nonnegative `time.Duration`) are accepted from caller attributes. Other attributes and groups are dropped.
+The logger preserves message text. Use fixed event names and keep request data and raw errors out of messages. Only top-level `status` (integer HTTP code 100–599) and `duration` (nonnegative `time.Duration`) are accepted from caller attributes. Other attributes and groups are dropped. In the full template, `bootstrap.Load` discards the standard `log` package's unstructured output because dependency diagnostics can include raw remote data. Use `slog` for application events.
 
 Operators and developers control the service name, `SERVICE_VERSION`, instrumentation names and metadata. Use public values only. Exported OTLP resources contain `service.name` and `service.version`. To distinguish running replicas, set a unique public `SERVICE_INSTANCE_ID` per instance (1–128 ASCII letters, digits, periods, underscores or hyphens). Only this setting adds `service.instance.id`. Extra fields from `OTEL_RESOURCE_ATTRIBUTES` are discarded.
 

@@ -21,6 +21,8 @@ The primary command lives under `services/<name>/cmd/<name>`. For an extra comma
 
 Before deploying, use `docs/runtime.md` to size each service and record its resource budget and rollback configuration.
 
+Keep infrastructure in `internal/platform`. When services need the same domain rule, put it in a focused `internal/shared/<name>` package and add its exact path to the space-separated `shared_packages` list in `justfile`. This list starts empty. Run `just check` to verify imports and test every caller.
+
 - Run `just doctor`, `just check` and `just run <name>`. Check the service README and the admin endpoints `/livez` and `/readyz`. Use SIGTERM for shutdown.
 - `just check` and `just test <name>` reuse eligible Go test results. `just verify` and `just pr` verify the module cache and force fresh unit and race tests. Set `check_tags` in the justfile for other build tags and run tagged suites explicitly in `verify`.
 - See [Go validation](docs/lint.md) for the required builds, import boundaries and exception policy. Run `just lint-review` for advisory findings.

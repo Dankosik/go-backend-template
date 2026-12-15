@@ -1,0 +1,52 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"net"
+
+	validationv1 "__MODULE__/internal/gen/go/example/validation/v1"
+	"__MODULE__/internal/platform/bootstrap"
+	"__MODULE__/internal/platform/grpcx"
+	"__MODULE__/internal/platform/server"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+)
+
+func Run(ctx context.Context) error {
+	cfg, err := bootstrap.Load(service, "127.0.0.1:8082")
+	if err != nil {
+		return err
+	}
+	if !cfg.Local {
+		return errors.New("configure authentication before enabling the sample outside local mode")
+	}
+	target, err := server.Address("VALIDATION_TARGET", "127.0.0.1:9090")
+	if err != nil {
+		return err
+	}
+	host, _, err := net.SplitHostPort(target)
+	if err != nil || host == "" {
+		return errors.New("VALIDATION_TARGET needs a host")
+	}
+	creds, err := grpcx.ClientCredentials(cfg.Local, host)
+	if err != nil {
+		return err
+	}
+	return bootstrap.Run(ctx, cfg, func(_ context.Context, app *bootstrap.App) (bootstrap.API, error) {
+		conn, err := grpcx.NewClient(target, creds)
+		if err != nil {
+			return bootstrap.API{}, errors.New("cannot initialize validation client")
+		}
+		app.CloseClient("validation client", conn)
+		client := validationv1.NewValidationServiceClient(conn)
+		validate := func(ctx context.Context, name string) (bool, error) {
+			_, err := client.ValidateName(ctx, &validationv1.ValidateNameRequest{Name: name})
+			if status.Code(err) == codes.InvalidArgument {
+				return false, nil
+			}
+			return err == nil, err
+		}
+		return endpoint(cfg.Settings, validate, context.Context.Err)
+	})
+}

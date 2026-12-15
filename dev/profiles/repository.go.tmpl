@@ -1,0 +1,22 @@
+package postgres
+
+import (
+	"context"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+type Rules struct {
+	Pool *pgxpool.Pool
+}
+
+func (r Rules) Ready(ctx context.Context) error {
+	_, err := r.Pool.Exec(ctx, "SELECT name FROM public.blocked_names LIMIT 0")
+	return err
+}
+
+func (r Rules) Blocked(ctx context.Context, name string) (bool, error) {
+	var blocked bool
+	err := r.Pool.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM public.blocked_names WHERE name = $1)", name).Scan(&blocked)
+	return blocked, err
+}

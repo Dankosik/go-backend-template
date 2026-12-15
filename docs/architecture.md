@@ -6,20 +6,47 @@ One Go module lets a team change a shared package and test all its callers in on
 |---|---|---|
 | Catalog | Published products, database, migrations and [gRPC schema](../api/proto/shop/catalog/v1/catalog.proto) | Returns a snapshot through `GetProduct`. Orders has no access to the Catalog database. |
 | Orders | [HTTP API](../api/http/orders.md), drafts, database and migrations | `catalogclient` validates the Catalog response and maps it to a local `ItemSnapshot`. Generated types stay in adapters. |
-| Platform | Tooling, builds, CI and `internal/platform` | Shared packages cannot import services or generated application protocols. |
+| Platform | Tooling, builds, CI and `internal/platform` | Infrastructure stays independent of services, shared domain rules and generated protocols. |
+| Catalog and Orders | [Product ID syntax](../internal/shared/productid) | Both validate the same identifier. Each decides how to handle invalid input. |
 
-Each `main` handles signals and calls `internal/app`. The app loads settings, wires adapters to business operations and closes resources after requests finish. The package that consumes an interface defines it.
+Each `main` passes its run function to `bootstrap.Main` for signal handling and exit status. The service wires adapters to business operations and registers resources as it acquires them. The package that consumes an interface defines it.
 
 Go's nested `internal` directories keep service internals private. [The import check](../dev/boundaries.sh) uses `go list` and the current module path. Packages outside a service cannot import it, even through public paths. Platform packages cannot import application protocols. Both checks include tests. Root contract tests call services over the network. Test private constructors in the owning service. [CODEOWNERS](../.github/CODEOWNERS) routes reviews. Configure required approvals separately.
 
 ## Choosing shared packages
 
-Within the module, business packages may import only their own business subtree. Use `internal/domain` in new services. The two examples keep their existing business names. Keep `internal/postgres` and `internal/httpapi` or `internal/grpcserver` independent. Wire them in `app`. Transports cannot import platform pool helpers. [Depguard](../.golangci.yml) restricts direct external imports such as pgx and net/http. These layer rules exempt tests. The [Go checks](lint.md) cover default, integration, smoke and combined tags on the host plus the Linux amd64 build with cgo disabled. Other build configurations and transitive dependencies require review.
+Keep a rule in its service until two consumers must change it together. For example, Catalog and Orders call `productid.Valid` for the same case-sensitive identifier of 1–128 ASCII letters, digits, periods, underscores or hyphens. Orders owns buyer IDs and idempotency keys even though their syntax currently matches. Catalog owns the published product. Orders owns the snapshot stored with the draft.
 
-- `server.Load` reads the process profile, version, log level, admin address and startup and shutdown budgets. `logging.Logger` writes JSON through `log/slog` without the OpenTelemetry SDK or PostgreSQL.
-- Services using PostgreSQL call `pg.LoadSettings` and pass the DSN and connection limit to `pg.Open` or `pg.OpenVerified`. Other services can skip database configuration entirely.
-- For [telemetry](../internal/platform/observe/README.md), read the endpoint with `server.CollectorEndpoint` and call `observe.Start` before instrumenting transports. With export enabled, call `pgmetrics.Record` after opening the single process-lifetime pool.
-- Register `pg.CloseStep(pool)` only after a successful open. The app drains requests, closes outgoing clients, calls `observe.FlushStep(flush)` and then closes the pool. Flushing before a potentially blocking pool close preserves the final export opportunity. A failed flush warns without exposing the exporter error. Each step shares the remaining process budget.
+To share a rule, add a small package under `internal/shared/<name>` with tests for accepted and rejected values. Use the existing Go module. Add the exact module-relative package path to the space-separated `shared_packages` list in the [justfile](../justfile). Approval does not extend to subpackages. Keep the error mapping and tests for each caller in the service. Changes to an accepted format must work with deployed clients, servers and stored data during upgrades and rollback.
+
+`just check` enforces these direct import boundaries with [go list](../dev/boundaries.sh) and [depguard](../.golangci.yml). The [Go checks](lint.md) cover default, integration, smoke and combined tags on the host plus the Linux amd64 build with cgo disabled.
+
+- Within the module, business code can import its own business subtree and approved shared packages. Use `internal/domain` in new services. The examples keep their existing business names.
+- Shared packages use the standard library only and exclude `net/http` and `database/sql`. They cannot import other project packages. External tests may import the package under test.
+- Keep `internal/postgres` and `internal/httpapi` or `internal/grpcserver` independent. Wire them in `app`. Transports cannot import platform pool helpers. Business and transport layer restrictions exempt tests. Review transitive dependencies and other build configurations separately.
+
+## Platform wiring
+
+Use [bootstrap](../internal/platform/bootstrap/app.go) to load server settings, set up JSON logs, start [telemetry](../internal/platform/observe/README.md) and run a service. The build callback receives the startup deadline. Use the process context for long-lived work. Return the public transport, its address and a readiness function. Returning just the readiness function runs the admin listener alone.
+
+Use [pgapp](../internal/platform/bootstrap/pgapp/app.go) when a process owns a PostgreSQL pool. It calls `pg.Open` with the server profile, registers the pool for cleanup after a successful ping and enables pool metrics only when telemetry export is enabled. Every nonlocal target including fallbacks must use verified TLS. A stateless service can import `bootstrap` without importing pgx.
+
+Register clients with `app.CloseClient` or custom steps with `app.OnShutdown` while building. Cleanup also runs when a later startup step fails. On shutdown the process drains requests, executes client and worker steps in registration order, flushes telemetry and closes the pool. All steps share the remaining shutdown budget. Supply only public resource names and safe errors. See the [Orders wiring](../services/orders/internal/app/run.go) for a service that uses both transports.
+
+### Transport responsibilities
+
+| Package | Shared behavior | Service responsibility |
+|---|---|---|
+| [httpx](../internal/platform/httpx) | Guarded, traced HTTP, bounded reads, strict JSON and problem responses | Choose the request deadline and byte limit, authorize before reading, define fields and map domain errors. |
+| [grpcx](../internal/platform/grpcx) | TLS credentials, transport limits, unary deadlines, overload and panic handling, trace propagation | Load credentials for the correct profile and target, register generated services, check permissions, validate field semantics and match responses to requests. |
+| [httpclient](../internal/platform/httpclient) | Instrumented, reusable HTTP client for trusted peers, redirect refusal and bounded response reads | Choose a trusted destination, send a request with its context, check the status, decide whether replay is safe and close idle connections. |
+| [testkit](../internal/platform/testkit/app.go) | Loopback addresses, health checks, cancellation and listener release under the integration tag | Provide dependency settings and exercise the real operation. Use [pgtest](../internal/platform/pgtest) for database assertions. |
+
+Use `httpx.WithTimeout` on the mounted handler. It bounds body reads and respects an earlier caller deadline. Use `RejectBeforeRead` for an early refusal and `Problem` after consuming the body. `ReadJSON` writes a problem on failure. Return immediately when it reports false. `WriteJSON` prepares the response before committing headers. A client disconnect after commitment cannot justify a second write or a second call to the business operation.
+
+The gRPC server bounds unary handlers to two seconds. The client adds no retry policy. Keep time for subsequent work, as [Orders does before persistence](../services/orders/internal/catalogclient/client.go). A caller that loses confirmation after a write must follow that operation's recovery contract.
+
+For bounded HTTP exchanges use `httpclient.Do(client, request, limit)` with a positive byte limit. It closes the response and returns the status even for non-2xx replies. On error discard the data. A zero status means there is no usable response. Do not log raw URLs, request bodies or errors returned by the underlying HTTP client. The transport connects directly and does not follow redirects. User-supplied destinations require a separate access policy.
 
 The services use Go's `net/http`, `encoding/json/v2` and `sync.WaitGroup.Go`. Tests use `t.Context()` to scope work to the test and `testing/synctest` to exercise timers without wall-clock sleeps. Separate [integration and smoke tests](operations.md) cover real network and database behavior.
 

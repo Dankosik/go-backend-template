@@ -1,0 +1,28 @@
+package grpcserver
+
+import (
+	"context"
+
+	validationv1 "__MODULE__/internal/gen/go/example/validation/v1"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+)
+
+type Server struct {
+	validationv1.UnimplementedValidationServiceServer
+	Validate func(context.Context, string) (bool, error)
+}
+
+func (s Server) ValidateName(ctx context.Context, request *validationv1.ValidateNameRequest) (*validationv1.ValidateNameResponse, error) {
+	ok, err := s.Validate(ctx, request.GetName())
+	switch {
+	case ctx.Err() != nil:
+		return nil, status.FromContextError(ctx.Err()).Err()
+	case err != nil:
+		return nil, status.Error(codes.Unavailable, "validation unavailable")
+	case !ok:
+		return nil, status.Error(codes.InvalidArgument, "invalid name")
+	default:
+		return &validationv1.ValidateNameResponse{}, nil
+	}
+}

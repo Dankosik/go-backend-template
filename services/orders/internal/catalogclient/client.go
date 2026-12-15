@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	catalogv1 "example.com/shop/internal/gen/go/shop/catalog/v1"
+	"example.com/shop/internal/shared/productid"
 	"example.com/shop/services/orders/internal/orders"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -30,7 +31,7 @@ func New(rpc ProductRPC, timeout time.Duration) *Client {
 }
 
 func (c *Client) GetProduct(ctx context.Context, productID string) (orders.ItemSnapshot, error) {
-	if !orders.ValidProductID(productID) {
+	if !productid.Valid(productID) {
 		return orders.ItemSnapshot{}, orders.ErrInvalidRequest
 	}
 	now := time.Now()

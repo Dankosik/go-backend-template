@@ -1,0 +1,15 @@
+syntax = "proto3";
+
+package example.validation.v1;
+
+option go_package = "example.com/shop/internal/gen/go/example/validation/v1;validationv1";
+
+service ValidationService {
+  rpc ValidateName(ValidateNameRequest) returns (ValidateNameResponse);
+}
+
+message ValidateNameRequest {
+  string name = 1;
+}
+
+message ValidateNameResponse {}

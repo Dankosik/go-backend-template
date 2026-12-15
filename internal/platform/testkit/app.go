@@ -1,6 +1,6 @@
 //go:build integration
 
-package pgtest
+package testkit
 
 import (
 	"context"
@@ -17,7 +17,7 @@ type App struct {
 	API, Admin string
 }
 
-func LocalApp(t *testing.T, database, address string) App {
+func LocalApp(t *testing.T, address string) App {
 	t.Helper()
 	logtest.PreserveDefaults(t)
 	for _, k := range []string{"LOG_LEVEL", "DB_MAX_CONNS", "STARTUP_TIMEOUT", "SHUTDOWN_TIMEOUT", "READINESS_DRAIN_DELAY",
@@ -25,9 +25,12 @@ func LocalApp(t *testing.T, database, address string) App {
 		t.Setenv(k, "")
 	}
 	t.Setenv("APP_ENV", "local")
-	t.Setenv("DATABASE_URL", os.Getenv(database))
+	var sockets net.ListenConfig
 	for _, key := range []string{address, "ADMIN_ADDR"} {
-		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		if key == "" {
+			continue
+		}
+		listener, err := sockets.Listen(t.Context(), "tcp", "127.0.0.1:0")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -56,8 +59,14 @@ func (a App) Start(t *testing.T, run func(context.Context) error) {
 		case <-time.After(12 * time.Second):
 			t.Fatal("Run did not return after cancellation")
 		}
+		probe, stop := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+		defer stop()
+		var sockets net.ListenConfig
 		for _, addr := range []string{a.API, a.Admin} {
-			listener, err := net.Listen("tcp", addr)
+			if addr == "" {
+				continue
+			}
+			listener, err := sockets.Listen(probe, "tcp", addr)
 			if err != nil {
 				t.Errorf("listener still bound after Run: %v", err)
 				continue

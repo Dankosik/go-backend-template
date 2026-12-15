@@ -17,7 +17,9 @@ func TestVerifiedPool(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
 	for _, mode := range []string{"disable", "prefer", "require", "verify-ca"} {
-		p, err := OpenVerified(ctx, strings.Replace(testDSN, "disable", mode, 1), 1)
+		dsn := strings.Replace(testDSN, "disable", mode, 1)
+		p, err := Open(ctx, Settings{DatabaseURL: dsn, MaxConns: 1}, false)
+		assertRedacted(t, err)
 		if p != nil || err == nil || !strings.Contains(err.Error(), "verified TLS required") {
 			t.Fatalf("mode %s unexpectedly passed TLS policy: %v", mode, err)
 		}
@@ -99,7 +101,7 @@ func TestOpenRejectsInvalidConfig(t *testing.T) {
 			if cfg != nil || err == nil {
 				t.Fatal("invalid configuration accepted")
 			}
-			pool, err := Open(ctx, tc.dsn, tc.maxConns)
+			pool, err := Open(ctx, Settings{DatabaseURL: tc.dsn, MaxConns: tc.maxConns}, true)
 			if pool != nil || err == nil {
 				t.Fatal("expected nil pool and an error")
 			}
@@ -115,17 +117,25 @@ func TestBoundedStartupOnStalledDatabase(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = listener.Close() }()
-	dsn := "postgres://tester@" + listener.Addr().String() + "/test?sslmode=disable&connect_timeout=2"
-	for _, mode := range []string{"", "&pool_min_conns=2", "&pool_min_idle_conns=2"} {
-		t.Run("startup"+mode, func(t *testing.T) {
+	dsn := "postgres://tester@" + listener.Addr().String() + "/test?connect_timeout=2&sslmode="
+	for _, tc := range []struct {
+		params              string
+		local, wantDeadline bool
+	}{
+		{"disable", true, true},
+		{"verify-full", false, true},
+		{"disable&pool_min_conns=2", true, false},
+		{"disable&pool_min_idle_conns=2", true, false},
+	} {
+		t.Run(tc.params, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 			defer cancel()
 			start := time.Now()
-			p, err := Open(ctx, dsn+mode, 2)
+			p, err := Open(ctx, Settings{DatabaseURL: dsn + tc.params, MaxConns: 2}, tc.local)
 			if p != nil || err == nil || time.Since(start) > time.Second {
 				t.Fatalf("failed startup took %s: %v", time.Since(start), err)
 			}
-			if mode == "" && !errors.Is(err, context.DeadlineExceeded) {
+			if tc.wantDeadline && !errors.Is(err, context.DeadlineExceeded) {
 				t.Fatal("expected ping to hit startup deadline")
 			}
 		})
@@ -133,7 +143,7 @@ func TestBoundedStartupOnStalledDatabase(t *testing.T) {
 }
 
 func TestOpenRequiresDeadline(t *testing.T) {
-	pool, err := Open(context.Background(), testDSN, 1)
+	pool, err := Open(context.Background(), Settings{DatabaseURL: testDSN, MaxConns: 1}, true)
 	if pool != nil || err == nil || !strings.Contains(err.Error(), "deadline") {
 		t.Fatal("missing deadline was not rejected")
 	}
@@ -145,7 +155,7 @@ func TestOpenPreservesContextErrors(t *testing.T) {
 	expired, stop := context.WithDeadline(t.Context(), time.Unix(1, 0))
 	defer stop()
 	for _, ctx := range []context.Context{ctx, expired} {
-		pool, err := Open(ctx, testDSN, 1)
+		pool, err := Open(ctx, Settings{DatabaseURL: testDSN, MaxConns: 1}, true)
 		if pool != nil || !errors.Is(err, ctx.Err()) {
 			t.Errorf("expected nil pool and %v, got error %v", ctx.Err(), err)
 		}
@@ -157,7 +167,7 @@ func TestOpenDoesNotReturnUnreachablePool(t *testing.T) {
 	defer cancel()
 
 	dsn := fmt.Sprintf("host='%s' user=%s password=%s dbname=test sslmode=disable", t.TempDir(), canary, canary)
-	pool, err := Open(ctx, dsn, 1)
+	pool, err := Open(ctx, Settings{DatabaseURL: dsn, MaxConns: 1}, true)
 	if pool != nil || err == nil || !strings.Contains(err.Error(), "ping") {
 		t.Fatal("expected startup ping to reject the pool")
 	}

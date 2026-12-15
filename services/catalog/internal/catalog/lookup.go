@@ -3,7 +3,8 @@ package catalog
 import (
 	"context"
 	"errors"
-	"regexp"
+
+	"example.com/shop/internal/shared/productid"
 )
 
 var (
@@ -21,7 +22,7 @@ type Service struct{ repo Repository }
 func New(repo Repository) *Service { return &Service{repo: repo} }
 
 func (s *Service) GetProduct(ctx context.Context, productID string) (Product, error) {
-	if !ValidProductID(productID) {
+	if !productid.Valid(productID) {
 		return Product{}, ErrInvalidProductID
 	}
 	if err := ctx.Err(); err != nil {
@@ -33,7 +34,3 @@ func (s *Service) GetProduct(ctx context.Context, productID string) (Product, er
 	}
 	return p, nil
 }
-
-var productIDPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
-
-func ValidProductID(id string) bool { return productIDPattern.MatchString(id) }

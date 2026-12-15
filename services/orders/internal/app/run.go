@@ -3,83 +3,38 @@ package app
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"net/http"
-	"os"
 
 	catalogv1 "example.com/shop/internal/gen/go/shop/catalog/v1"
-	"example.com/shop/internal/platform/logging"
-	"example.com/shop/internal/platform/observe"
-	"example.com/shop/internal/platform/pg"
-	"example.com/shop/internal/platform/pgmetrics"
-	"example.com/shop/internal/platform/server"
+	"example.com/shop/internal/platform/bootstrap"
+	"example.com/shop/internal/platform/bootstrap/pgapp"
+	"example.com/shop/internal/platform/grpcx"
+	"example.com/shop/internal/platform/httpx"
 	"example.com/shop/services/orders/internal/catalogclient"
 	"example.com/shop/services/orders/internal/httpapi"
 	"example.com/shop/services/orders/internal/orders"
 	"example.com/shop/services/orders/internal/postgres"
-	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
-	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
-	"google.golang.org/grpc"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-func Run(ctx context.Context) (err error) {
+func Run(ctx context.Context) error {
 	c, err := loadConfig()
-	slog.SetDefault(logging.Logger(os.Stdout, "orders", c.Version, c.Level))
 	if err != nil {
 		return err
 	}
-	startup, cancel := context.WithTimeout(ctx, c.StartupTimeout)
-	defer cancel()
-	flush, err := observe.Start(startup, "orders", c.Version, c.collector)
-	if err != nil {
-		return errors.New("telemetry initialization failed")
-	}
-	var drain, closeClient, closeDB server.Step
-	defer func() {
-		err = errors.Join(err, server.Shutdown(c.ShutdownTimeout, drain, closeClient, observe.FlushStep(flush), closeDB))
-	}()
-	open := pg.OpenVerified
-	if c.Local {
-		open = pg.Open
-	}
-	pool, err := open(startup, c.db.DatabaseURL, c.db.MaxConns)
-	if err != nil {
-		return errors.New("database startup failed")
-	}
-	closeDB = pg.CloseStep(pool)
-	if c.collector != "" {
-		pgmetrics.Record(pool)
-	}
-
-	conn, err := grpc.NewClient(c.target,
-		grpc.WithTransportCredentials(c.transport),
-		grpc.WithStatsHandler(otelgrpc.NewClientHandler()),
-		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(64<<10), grpc.MaxCallSendMsgSize(64<<10)),
-		grpc.WithDisableRetry(), grpc.WithDisableServiceConfig(),
-	)
-	if err != nil {
-		return errors.New("cannot initialize catalog client")
-	}
-	closeClient = server.Step{Name: "catalog client", Run: func(context.Context) error {
-		if conn.Close() != nil {
-			slog.Warn("catalog client close failed")
+	return pgapp.Run(ctx, c.Config, func(_ context.Context, app *bootstrap.App, pool *pgxpool.Pool) (bootstrap.API, error) {
+		conn, err := grpcx.NewClient(c.target, c.transport)
+		if err != nil {
+			return bootstrap.API{}, errors.New("cannot initialize catalog client")
 		}
-		return nil
-	}}
-	lookup := catalogclient.New(catalogv1.NewCatalogServiceClient(conn), c.catalogTimeout)
-	repo := postgres.New(pool)
-	svc := orders.New(repo, lookup)
-	handler := httpapi.New(svc, localDemoBuyer, c.requestTimeout)
-	handler = server.GuardHTTP(handler, c.MaxInFlight, httpapi.GuardError)
-	api := server.NewHTTP(otelhttp.NewHandler(handler, "POST /orders"), c.requestTimeout)
-
-	listeners, err := server.Listen(startup, c.addr, c.AdminAddr, api, repo.Ready)
-	if err != nil {
-		return err
-	}
-	drain = listeners.DrainStep(c.ReadinessDrainDelay)
-	cancel()
-	return listeners.Serve(ctx)
+		app.CloseClient("catalog client", conn)
+		lookup := catalogclient.New(catalogv1.NewCatalogServiceClient(conn), c.catalogTimeout)
+		repo := postgres.New(pool)
+		svc := orders.New(repo, lookup)
+		handler := httpapi.New(svc, localDemoBuyer, c.requestTimeout)
+		api := httpx.NewServer(handler, "POST /orders", c.MaxInFlight, c.requestTimeout)
+		return bootstrap.API{Addr: c.addr, Transport: api, Ready: repo.Ready}, nil
+	})
 }
 
 func localDemoBuyer(*http.Request) (string, error) {

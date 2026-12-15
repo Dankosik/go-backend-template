@@ -9,11 +9,49 @@ Run `just add-service profiles` for a working HTTP example with an image scenari
 3. Document ownership, settings, trust boundaries, startup, readiness, shutdown, dependency failures and rollback in the service README. Add paths to [CODEOWNERS](../.github/CODEOWNERS). The depguard `business` rule in [.golangci.yml](../.golangci.yml) covers `internal/domain` and its subpackages in every service. For another business path, update both the module import check and direct and nested depguard patterns. Coordinate protocol changes with consumers.
 4. Run `just check`, `just test <name>`, `just build <name>`, `just run <name>` and `just image <name>`. Add an image scenario and run `just images` and `just smoke`. Extend mixed-version tests for any new service relationships.
 
+## Service profiles
+
+Run `just add-service <name> [profile]` in the full template. The default is `http`. Each profile writes source, tests, a README and a smoke scenario. The samples run in local mode. Configure the caller identity and permissions for each operation before enabling production. The separate project created by `just new-project` keeps the minimal HTTP example and accepts only `http`.
+
+| Profile | Example command | What the generated service does |
+|---|---|---|
+| `http` | `just add-service users` | Validates names through GET and strict JSON POST. |
+| `http-postgres` | `just add-service billing http-postgres` | Also rejects names in a service-owned PostgreSQL table. |
+| `grpc` | `just add-service profiles grpc` | Serves the example unary `ValidateName` method. |
+| `grpc-postgres` | `just add-service inventory grpc-postgres` | Checks the same local database rule over gRPC. |
+| `http-grpc` | `just add-service gateway http-grpc` | Builds an HTTP gateway and a separate unary RPC command under one owner. |
+| `worker` | `just add-service monitor worker` | Polls a trusted HTTP endpoint and serves only admin probes. |
+
+Use distinct addresses when running multiple owners. HTTP defaults to `127.0.0.1:8080`, gRPC to `127.0.0.1:9090` and admin to `127.0.0.1:8081`. Override `HTTP_ADDR`, `GRPC_ADDR` or `ADMIN_ADDR`. The gateway's HTTP command uses admin port 8082. PostgreSQL profiles include a migration and `verify.sql`. Run `just up` and `just migrate <name>` before starting them.
+
+### Try the gateway
+
+Run the following commands in separate terminals after generating `gateway`. The HTTP process connects to `VALIDATION_TARGET`, which defaults to the local gRPC address.
+
+```bash
+just run gateway gateway-rpc
+just run gateway
+curl -i 'http://127.0.0.1:8080/validate?name=Alice'
+curl -i -H 'Content-Type: application/json' -d '{"name":" "}' http://127.0.0.1:8080/validate
+```
+
+Expect 204 for Alice and 400 for a blank name. Stop the RPC server and repeat the first call to get 503. Set `OTEL_EXPORTER_OTLP_ENDPOINT` on both processes before launch to follow the request across service boundaries. The [example schema](../api/proto/example/validation/v1/validation.proto) uses an empty success message and `INVALID_ARGUMENT` for invalid input. Replace it with a schema owned by your service and run `just generate` before adapting clients. Keep the existing Catalog contract intact.
+
+### Try the worker
+
+Start a local HTTP service and run `POLL_URL=http://127.0.0.1:8081/livez ADMIN_ADDR=127.0.0.1:8083 just run monitor`. The worker checks the configured URL once per second with a two-second client timeout and a 16 KiB response limit. Use a fixed operator-controlled URL. The worker logs the outcome and continues after errors. Its readiness describes the worker itself. For durable jobs, define how the owner claims work, records completion and recovers after a crash before choosing a queue.
+
+### Verify changes to the profiles
+
+`just check-profiles check` generates the six examples together from committed HEAD in a temporary directory, checks imports and runs the unit tests. `just check-profiles` also runs integration tests, builds the images and checks the live HTTP, RPC and worker examples with disposable PostgreSQL databases. Use the full run after a change to the profile templates. Existing generated services keep their code when the templates change.
+
 ## PostgreSQL checks
 
 In the full template, add Goose SQL files in `services/<name>/migrations`. Use names up to 54 characters for the role suffix and avoid `postgres`, `template0` and `template1`. Run `just up` again to provision the database and roles on a local volume, then `just migrate <name>`. Only the local Compose database uses predictable credentials. Production provisioning stays with the operator.
 
 Every additional database owner supplies `services/<name>/verify.sql`. Run representative queries as the application role, for example `SELECT id FROM public.invoices LIMIT 0` and `EXPLAIN INSERT INTO public.invoices (id) VALUES (1)`. Use read-only checks on synthetic data. Missing checks or SQL errors fail the run. The two examples already have Go permission suites. Tests can use `DB_PORT` on loopback. Grant only the required operations to `<name>_app` and keep DDL with `<name>_migrator`.
+
+For Go integration tests, check the application role and table privileges in the owning service. Reuse [pgtest](../internal/platform/pgtest/pgtest.go) to verify that the role cannot create a table in `public` or connect to a peer database. The peer probe changes only the database name and keeps the original credentials. Both probes require PostgreSQL error code `42501`. A timeout or connection failure cannot satisfy the check.
 
 Integration applies each migration set twice. The matrix starts with the base migrations where present and repeats the application checks after upgrading. Add service-specific old rows and recovery assertions for data transformations. In image scenarios use `--network "$SMOKE_NETWORK"` and host `db:5432` to use the disposable migrated database. The standalone HTTP project has no Compose stack.
 

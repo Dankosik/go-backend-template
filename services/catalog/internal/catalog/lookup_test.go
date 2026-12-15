@@ -43,7 +43,7 @@ func TestGetProductReturnsPublishedSnapshot(t *testing.T) {
 
 func TestGetProductRefusesBeforeRead(t *testing.T) {
 	s := catalog.New(publishedReader(func(_ context.Context, id string) (catalog.Product, error) {
-		t.Fatalf("unexpected repository read of %q", id)
+		t.Errorf("unexpected repository read of %q", id)
 		return catalog.Product{}, nil
 	}))
 	for _, id := range []string{"", " ", "p/1", "p\n", "p\xff", "é", strings.Repeat("a", 129)} {

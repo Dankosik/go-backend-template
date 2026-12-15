@@ -1,0 +1,27 @@
+package __APP__
+
+import (
+	"context"
+
+	validationv1 "__MODULE__/internal/gen/go/example/validation/v1"
+	"__MODULE__/internal/platform/bootstrap"
+	"__MODULE__/internal/platform/grpcx"
+	"__MODULE__/internal/platform/server"
+	"__MODULE__/services/__SERVICE__/internal/grpcserver"
+)
+
+const service = "__COMMAND__"
+
+func endpoint(cfg server.Settings, validate func(context.Context, string) (bool, error), ready func(context.Context) error) (bootstrap.API, error) {
+	addr, err := server.Address("GRPC_ADDR", "127.0.0.1:9090")
+	if err != nil {
+		return bootstrap.API{}, err
+	}
+	creds, err := grpcx.ServerCredentials(cfg.Local)
+	if err != nil {
+		return bootstrap.API{}, err
+	}
+	rpc := grpcx.NewUnaryServer(service, creds, cfg.MaxInFlight, 64<<10)
+	validationv1.RegisterValidationServiceServer(rpc, grpcserver.Server{Validate: validate})
+	return bootstrap.API{Addr: addr, Transport: rpc, Ready: ready}, nil
+}

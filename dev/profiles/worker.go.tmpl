@@ -1,0 +1,79 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"os"
+	"time"
+
+	"__MODULE__/internal/platform/bootstrap"
+	"__MODULE__/internal/platform/httpclient"
+	"__MODULE__/internal/platform/server"
+)
+
+func Run(ctx context.Context) error {
+	cfg, err := bootstrap.Load("__SERVICE__", "127.0.0.1:8081")
+	if err != nil {
+		return err
+	}
+	if !cfg.Local {
+		return errors.New("configure the worker target policy before enabling production")
+	}
+	target, err := url.Parse(os.Getenv("POLL_URL"))
+	if err != nil || target.Hostname() == "" || target.User != nil || target.Fragment != "" ||
+		(target.Scheme != "http" && target.Scheme != "https") {
+		return errors.New("POLL_URL requires a trusted HTTP or HTTPS target")
+	}
+	return bootstrap.Run(ctx, cfg, func(_ context.Context, app *bootstrap.App) (bootstrap.API, error) {
+		client, err := httpclient.New(2*time.Second)
+		if err != nil {
+			return bootstrap.API{}, err
+		}
+		work, cancel := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			defer client.CloseIdleConnections()
+			poll(work, client, target.String())
+		}()
+		app.OnShutdown(server.Step{Name: "poller", Run: func(stop context.Context) error {
+			cancel()
+			select {
+			case <-done:
+				return nil
+			case <-stop.Done():
+				return stop.Err()
+			}
+		}})
+		return bootstrap.API{Ready: context.Context.Err}, nil
+	})
+}
+
+func poll(ctx context.Context, client *http.Client, target string) {
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+			if err != nil {
+				slog.ErrorContext(ctx, "cannot create poll request")
+				return
+			}
+			status, _, err := httpclient.Do(client, req, 16<<10)
+			if ctx.Err() != nil {
+				return
+			}
+			if err != nil || status < 200 || status >= 300 {
+				slog.WarnContext(ctx, "poll failed")
+				continue
+			}
+			slog.InfoContext(ctx, "poll succeeded", "status", status)
+		}
+	}
+}

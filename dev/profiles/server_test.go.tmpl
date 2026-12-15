@@ -1,0 +1,23 @@
+package grpcserver
+
+import (
+	"testing"
+
+	validationv1 "__MODULE__/internal/gen/go/example/validation/v1"
+	"__MODULE__/services/__SERVICE__/internal/domain"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+)
+
+func TestValidateName(t *testing.T) {
+	s := Server{Validate: domain.Validator{}.Validate}
+	for _, tc := range []struct {
+		name string
+		want codes.Code
+	}{{"Alice", codes.OK}, {"", codes.InvalidArgument}, {"  ", codes.InvalidArgument}} {
+		reply, err := s.ValidateName(t.Context(), &validationv1.ValidateNameRequest{Name: tc.name})
+		if status.Code(err) != tc.want || (reply != nil) != (tc.want == codes.OK) {
+			t.Errorf("ValidateName(%q) = %v, %v", tc.name, reply, err)
+		}
+	}
+}
