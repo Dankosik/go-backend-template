@@ -10,7 +10,6 @@ import (
 	"mime"
 	"net/http"
 	"os"
-	"regexp"
 	"strings"
 	"time"
 
@@ -24,16 +23,11 @@ type Creator interface {
 
 const bodyLimit = 16 << 10
 
-var (
-	token    = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
-	currency = regexp.MustCompile(`^[A-Z]{3}$`)
-)
-
 // New mounts POST /orders for one server-established buyer. It panics on a
 // missing service, invalid buyer token or nonpositive timeout. Never derive
 // buyerID from request headers, query parameters or the order document.
 func New(svc Creator, buyerID string, timeout time.Duration) http.Handler {
-	if svc == nil || !token.MatchString(buyerID) || timeout <= 0 {
+	if svc == nil || !orders.ValidRequestToken(buyerID) || timeout <= 0 {
 		panic("httpapi: invalid orders handler configuration")
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -44,32 +38,32 @@ func New(svc Creator, buyerID string, timeout time.Duration) http.Handler {
 		// Bound net/http's body drain even when rejecting before decoding.
 		release, err := boundRead(ctx, w, r.Body)
 		if err != nil {
-			problem(w, 500, "internal_error", "The request could not be completed.")
+			problem(ctx, w, 500, "internal_error", "The request could not be completed.")
 			return
 		}
 		defer release()
 		if r.URL.EscapedPath() != "/orders" {
-			problem(w, 404, "not_found", "No such route.")
+			problem(ctx, w, 404, "not_found", "No such route.")
 			return
 		}
 		if r.Method != http.MethodPost {
 			w.Header().Set("Allow", http.MethodPost)
-			problem(w, 405, "method_not_allowed", "Use POST for this route.")
+			problem(ctx, w, 405, "method_not_allowed", "Use POST for this route.")
 			return
 		}
 		r.Pattern = "POST /orders"
 
 		keys := r.Header.Values("Idempotency-Key")
-		if len(keys) != 1 || !token.MatchString(keys[0]) {
-			invalidRequest(w)
+		if len(keys) != 1 || !orders.ValidRequestToken(keys[0]) {
+			invalidRequest(ctx, w)
 			return
 		}
 		if !jsonContent(r.Header) {
-			problem(w, 415, "unsupported_media_type", "Send uncompressed UTF-8 application/json.")
+			problem(ctx, w, 415, "unsupported_media_type", "Send uncompressed UTF-8 application/json.")
 			return
 		}
 		if r.ContentLength > bodyLimit {
-			problem(w, 413, "body_too_large", "Limit the request body to 16384 bytes.")
+			problem(ctx, w, 413, "body_too_large", "Limit the request body to 16384 bytes.")
 			return
 		}
 		data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, bodyLimit))
@@ -77,31 +71,31 @@ func New(svc Creator, buyerID string, timeout time.Duration) http.Handler {
 			var tooLarge *http.MaxBytesError
 			switch {
 			case errors.As(err, &tooLarge):
-				problem(w, 413, "body_too_large", "Limit the request body to 16384 bytes.")
+				problem(ctx, w, 413, "body_too_large", "Limit the request body to 16384 bytes.")
 			case errors.Is(err, os.ErrDeadlineExceeded), ctx.Err() != nil:
-				problem(w, 408, "request_timeout", "The request body was not received in time.")
+				problem(ctx, w, 408, "request_timeout", "The request body was not received in time.")
 			default:
-				invalidRequest(w)
+				invalidRequest(ctx, w)
 			}
 			return
 		}
 		input, ok := decodeInput(data)
 		if !ok {
-			invalidRequest(w)
+			invalidRequest(ctx, w)
 			return
 		}
 		if err := ctx.Err(); err != nil {
-			serviceError(w, err)
+			serviceError(ctx, w, err)
 			return
 		}
 		draft, err := svc.Create(ctx, orders.RequestKey{BuyerID: buyerID, Key: keys[0]}, input)
 		if err != nil {
-			serviceError(w, err)
+			serviceError(ctx, w, err)
 			return
 		}
 		result, err := json.Marshal(draft)
 		if err != nil {
-			serviceError(w, err)
+			serviceError(ctx, w, err)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -120,7 +114,7 @@ func decodeInput(data []byte) (orders.CreateInput, bool) {
 	if err := json.Unmarshal(data, &body, json.RejectUnknownMembers(true)); err != nil {
 		return orders.CreateInput{}, false
 	}
-	if body.Price == nil || *body.Price < 0 || !token.MatchString(body.ProductID) || !currency.MatchString(body.Currency) {
+	if body.Price == nil || *body.Price < 0 || !orders.ValidProductID(body.ProductID) || !orders.ValidCurrencyCode(body.Currency) {
 		return orders.CreateInput{}, false
 	}
 	return orders.CreateInput{

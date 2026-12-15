@@ -3,6 +3,7 @@ package catalog
 import (
 	"context"
 	"errors"
+	"regexp"
 )
 
 var (
@@ -24,11 +25,10 @@ type Service struct{ repo Repository }
 // New constructs a service from a non-nil repository.
 func New(repo Repository) *Service { return &Service{repo: repo} }
 
-// GetProduct rejects IDs outside 1–128 ASCII letters, digits, periods,
-// underscores or hyphens with ErrInvalidProductID before querying the store.
+// GetProduct rejects malformed IDs with ErrInvalidProductID before querying the store.
 // IDs are case-sensitive. On error no Product is usable.
 func (s *Service) GetProduct(ctx context.Context, productID string) (Product, error) {
-	if !validProductID(productID) {
+	if !ValidProductID(productID) {
 		return Product{}, ErrInvalidProductID
 	}
 	if err := ctx.Err(); err != nil {
@@ -41,17 +41,7 @@ func (s *Service) GetProduct(ctx context.Context, productID string) (Product, er
 	return p, nil
 }
 
-func validProductID(s string) bool {
-	if len(s) == 0 || len(s) > 128 {
-		return false
-	}
-	for i := range len(s) {
-		c := s[i]
-		switch {
-		case 'a' <= c && c <= 'z', 'A' <= c && c <= 'Z', '0' <= c && c <= '9', c == '.', c == '_', c == '-':
-		default:
-			return false
-		}
-	}
-	return true
-}
+var productIDPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
+
+// ValidProductID accepts 1–128 ASCII letters, digits, periods, underscores or hyphens.
+func ValidProductID(id string) bool { return productIDPattern.MatchString(id) }

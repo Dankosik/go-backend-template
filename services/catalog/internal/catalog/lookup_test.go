@@ -46,7 +46,7 @@ func TestGetProductRefusesBeforeRead(t *testing.T) {
 		t.Fatalf("unexpected repository read of %q", id)
 		return catalog.Product{}, nil
 	}))
-	for _, id := range []string{"", " ", "p/1", "p\n", "é", strings.Repeat("a", 129)} {
+	for _, id := range []string{"", " ", "p/1", "p\n", "p\xff", "é", strings.Repeat("a", 129)} {
 		t.Run(fmt.Sprintf("invalid_%q", id), func(t *testing.T) {
 			_, err := s.GetProduct(t.Context(), id)
 			if !errors.Is(err, catalog.ErrInvalidProductID) {

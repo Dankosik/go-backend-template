@@ -173,7 +173,7 @@ func TestCreateValidatesBeforeIO(t *testing.T) {
 			t.Fatalf("Create(%+v, %+v) error = %v, want invalid request", k, i, err)
 		}
 	}
-	for _, bad := range []string{"", "two words", "é", "a/b", strings.Repeat("a", 129)} {
+	for _, bad := range []string{"", "two words", "é", "a/b", "p\n", "p\xff", strings.Repeat("a", 129)} {
 		t.Run(fmt.Sprintf("token_%q", bad), func(t *testing.T) {
 			k := key
 			k.BuyerID = bad
@@ -186,7 +186,7 @@ func TestCreateValidatesBeforeIO(t *testing.T) {
 			check(t, key, i)
 		})
 	}
-	for _, bad := range []string{"", "RU", "RUBB", "Rub", "R1B"} {
+	for _, bad := range []string{"", "RU", "RUBB", "Rub", "R1B", "RU\xff"} {
 		t.Run("currency_"+bad, func(t *testing.T) { i := in; i.Currency = bad; check(t, key, i) })
 	}
 	t.Run("negative_price", func(t *testing.T) { i := in; i.ExpectedPriceMinor = -1; check(t, key, i) })

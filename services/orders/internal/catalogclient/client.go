@@ -4,36 +4,39 @@ package catalogclient
 import (
 	"context"
 	"errors"
-	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	catalogv1 "example.com/shop/internal/gen/go/shop/catalog/v1"
 	"example.com/shop/services/orders/internal/orders"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
 
+// ProductRPC is the Catalog v1 operation needed by Orders.
+type ProductRPC interface {
+	GetProduct(context.Context, *catalogv1.GetProductRequest, ...grpc.CallOption) (*catalogv1.GetProductResponse, error)
+}
+
 // Client looks up one published product per RPC and does not retry failures.
 type Client struct {
-	rpc     catalogv1.CatalogServiceClient
+	rpc     ProductRPC
 	timeout time.Duration
 }
 
 var _ orders.Catalog = (*Client)(nil)
 
 // New uses timeout as the upper bound per lookup. The caller owns the connection.
-func New(rpc catalogv1.CatalogServiceClient, timeout time.Duration) *Client {
+func New(rpc ProductRPC, timeout time.Duration) *Client {
 	return &Client{rpc: rpc, timeout: timeout}
 }
-
-var productIDPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
 
 // GetProduct returns no usable snapshot on failure. A parent deadline reserves
 // half its remaining time, up to 100 ms, for the subsequent database write.
 func (c *Client) GetProduct(ctx context.Context, productID string) (orders.ItemSnapshot, error) {
-	if !productIDPattern.MatchString(productID) {
+	if !orders.ValidProductID(productID) {
 		return orders.ItemSnapshot{}, orders.ErrInvalidRequest
 	}
 	now := time.Now()

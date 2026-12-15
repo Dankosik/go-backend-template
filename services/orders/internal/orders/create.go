@@ -1,6 +1,9 @@
 package orders
 
-import "context"
+import (
+	"context"
+	"regexp"
+)
 
 // Repository owns durable uniqueness of RequestKey for the lifetime of a draft.
 type Repository interface {
@@ -40,8 +43,8 @@ func New(repo Repository, catalog Catalog) *Service { return &Service{repo: repo
 // On error no Draft is usable. After ErrOutcomeUnknown retry with the same key
 // and input; the first attempt may already have committed.
 func (s *Service) Create(ctx context.Context, key RequestKey, input CreateInput) (Draft, error) {
-	if !validToken(key.BuyerID) || !validToken(key.Key) || !validToken(input.ProductID) ||
-		input.ExpectedPriceMinor < 0 || !validCurrency(input.Currency) {
+	if !ValidRequestToken(key.BuyerID) || !ValidRequestToken(key.Key) || !ValidProductID(input.ProductID) ||
+		input.ExpectedPriceMinor < 0 || !ValidCurrencyCode(input.Currency) {
 		return Draft{}, ErrInvalidRequest
 	}
 	if err := ctx.Err(); err != nil {
@@ -83,29 +86,16 @@ func replay(stored StoredDraft, requested CreateInput) (Draft, error) {
 	return stored.Draft, nil
 }
 
-func validCurrency(s string) bool {
-	if len(s) != 3 {
-		return false
-	}
-	for i := range len(s) {
-		if s[i] < 'A' || s[i] > 'Z' {
-			return false
-		}
-	}
-	return true
-}
+var (
+	tokenPattern    = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
+	currencyPattern = regexp.MustCompile(`^[A-Z]{3}$`)
+)
 
-func validToken(s string) bool {
-	if len(s) == 0 || len(s) > 128 {
-		return false
-	}
-	for i := range len(s) {
-		c := s[i]
-		switch {
-		case 'a' <= c && c <= 'z', 'A' <= c && c <= 'Z', '0' <= c && c <= '9', c == '.', c == '_', c == '-':
-		default:
-			return false
-		}
-	}
-	return true
-}
+// ValidRequestToken checks a buyer ID or an idempotency key.
+func ValidRequestToken(s string) bool { return tokenPattern.MatchString(s) }
+
+// ValidProductID checks the product IDs accepted by Orders.
+func ValidProductID(id string) bool { return tokenPattern.MatchString(id) }
+
+// ValidCurrencyCode checks syntax only. Create compares the actual currency on a miss.
+func ValidCurrencyCode(code string) bool { return currencyPattern.MatchString(code) }
