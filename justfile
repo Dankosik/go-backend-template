@@ -60,6 +60,9 @@ smoke:
 matrix base:
     @bash dev/matrix.sh "$1"
 
+rehearse plan:
+    @bash dev/rehearse.sh "$1"
+
 verify base="HEAD":
     just check
     just contracts "$1"

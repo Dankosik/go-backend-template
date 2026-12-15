@@ -19,6 +19,9 @@ import (
 
 func TestServices(t *testing.T) {
 	switch os.Getenv("SMOKE_PHASE") {
+	case "overlap":
+		t.Run("overlap", checkOverlap)
+		return
 	case "shutdown":
 		t.Run("shutdown", checkShutdown)
 		return

@@ -77,7 +77,7 @@ func checkShutdown(t *testing.T) {
 		stop()
 		<-done
 	}()
-	waitForInsert(t, ctx, tx, done)
+	waitForInsert(t, ctx, tx, done, 1)
 	docker("kill", "--signal", "TERM", container)
 	waitForListenerClose(t, ctx, client, base)
 	select {
@@ -107,7 +107,7 @@ func checkShutdown(t *testing.T) {
 	}
 }
 
-func waitForInsert(t *testing.T, ctx context.Context, tx pgx.Tx, done <-chan struct{}) {
+func waitForInsert(t *testing.T, ctx context.Context, tx pgx.Tx, done <-chan struct{}, writers int) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
@@ -122,9 +122,9 @@ func waitForInsert(t *testing.T, ctx context.Context, tx pgx.Tx, done <-chan str
 		case <-ticker.C:
 			var blocked bool
 			err := tx.QueryRow(ctx, `
-				SELECT EXISTS (SELECT FROM pg_locks WHERE relation = 'public.drafts'::regclass
+				SELECT count(DISTINCT pid) = $1 FROM pg_locks WHERE relation = 'public.drafts'::regclass
 					AND mode = 'RowExclusiveLock' AND NOT granted
-					AND pg_backend_pid() = ANY(pg_blocking_pids(pid)))`).Scan(&blocked)
+					AND pg_backend_pid() = ANY(pg_blocking_pids(pid))`, writers).Scan(&blocked)
 			if err != nil {
 				t.Fatal("cannot check blocked INSERT")
 			}

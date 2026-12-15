@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
-mode=${1:?integration or smoke}
-case $mode in integration|smoke|matrix) ;; *) exit 2 ;; esac
+mode=${1:?integration, smoke, matrix or rehearse}
+case $mode in integration|smoke|matrix|rehearse) ;; *) exit 2 ;; esac
 project="gbt-$(openssl rand -hex 8)"
 scratch=$(mktemp -d)
 export CERTS_DIR="$scratch" SMOKE_STATE="$scratch" SMOKE_PROJECT="$project" DB_PORT=0 OTEL_PORT=0
@@ -13,13 +13,23 @@ compose() {
 }
 cleanup() {
     status=$?
+    if [[ -n ${overlap_id:-} ]]; then docker rm -fv "$overlap_id" >/dev/null || status=1; fi
     if (( status != 0 )); then compose logs --tail 30 >&2 || true; fi
     compose --profile telemetry down -v --remove-orphans || status=1
     rm -rf "$scratch"
     exit "$status"
 }
+overlap_id=
 trap cleanup EXIT
 source dev/postgres.sh
+plan=
+candidate=.
+if [[ $mode == rehearse ]]; then
+    plan=${2:?release plan}
+    candidate=${3:?candidate migrations}
+    databases=(catalog orders)
+    mode=matrix
+fi
 refresh_db_port() {
     DB_PORT=$(compose port db 5432)
     DB_PORT=${DB_PORT##*:}
@@ -41,9 +51,20 @@ verify_database() {
     [[ -s $check ]] || fail "Missing application role check: $check"
     compose exec -T db psql -X -v ON_ERROR_STOP=1 -U "${name}_app" -d "$name" -1 -f - <"$check"
 }
+migrate_database() {
+    local svc=$1 dir=$2 stage=$3 expected actual
+    GOOSE_DRIVER=postgres GOOSE_DBSTRING="postgres://${svc}_migrator:${svc}_migrator@127.0.0.1:$DB_PORT/$svc?sslmode=disable" \
+        goose -dir "$dir/services/$svc/migrations" up
+    if [[ -n $plan ]]; then
+        expected=$(jq -er --arg stage "$stage" --arg svc "$svc" '.[$stage][$svc].schema' "$plan")
+        actual=$(compose exec -T db psql -XAt -v ON_ERROR_STOP=1 -U "${svc}_migrator" -d "$svc" \
+            -c 'SELECT version_id FROM goose_db_version WHERE is_applied ORDER BY id DESC LIMIT 1')
+        [[ $expected == "$actual" ]] || fail "Wrong $stage schema for $svc: $actual"
+    fi
+}
 upgrade_database() {
-    just migrate "$1"
-    just migrate "$1"
+    migrate_database "$1" "$candidate" new
+    migrate_database "$1" "$candidate" new
     verify_database "$1"
 }
 if [[ $mode == integration ]]; then
@@ -58,8 +79,7 @@ seed_catalog() {
 if [[ $mode == matrix ]]; then
     for svc in "${databases[@]}"; do
         [[ -d ${BASE_DIR:?}/services/$svc/migrations ]] || continue
-        GOOSE_DRIVER=postgres GOOSE_DBSTRING="postgres://${svc}_migrator:${svc}_migrator@127.0.0.1:$DB_PORT/$svc?sslmode=disable" \
-            goose -dir "${BASE_DIR:?}/services/$svc/migrations" up
+        migrate_database "$svc" "$BASE_DIR" old
     done
     seed_catalog "$BASE_DIR"
 else
@@ -104,6 +124,8 @@ wait_ready() {
 }
 start_pair() {
     compose up -d catalog orders
+    [[ $(docker inspect --format '{{.Image}}' "$(compose ps -q catalog)") == "$CATALOG_IMAGE" ]]
+    [[ $(docker inspect --format '{{.Image}}' "$(compose ps -q orders)") == "$ORDERS_IMAGE" ]]
     CATALOG_TARGET=$(compose port catalog 9090)
     CATALOG_ADMIN_URL="http://$(compose port catalog 8081)"
     ORDERS_URL="http://$(compose port orders 8080)"
@@ -124,7 +146,19 @@ if [[ $mode == matrix ]]; then
         upgrade_database "$svc"
         MATRIX_NEW_DRAFT="" run_smoke drafts
     done
-    seed_catalog .
+    seed_catalog "$candidate"
+    old_id=$(compose ps -q orders)
+    overlap_id=$(ORDERS_IMAGE="$NEW_ORDERS" compose run --no-deps --service-ports -d orders)
+    [[ $overlap_id != "$old_id" && $(docker inspect --format '{{.Image}}' "$overlap_id") == "$NEW_ORDERS" ]]
+    wait_ready "http://$(docker port "$overlap_id" 8082/tcp)"
+    NEXT_ORDERS_URL="http://$(docker port "$overlap_id" 8080/tcp)" run_smoke overlap
+    docker stop --time 18 "$overlap_id" >/dev/null
+    [[ $(docker inspect --format '{{.State.ExitCode}}' "$overlap_id") == 0 ]]
+    docker rm -v "$overlap_id" >/dev/null
+    overlap_id=
+    [[ $(compose ps -q orders) == "$old_id" ]]
+    MATRIX_DRAFTS+=" Overlap"
+    MATRIX_NEW_DRAFT="" run_smoke drafts
     last_catalog_image=$CATALOG_IMAGE
     last_catalog_id=$(compose ps -q catalog)
     for pair in old-old old-new old-old new-old new-new new-old old-old; do
@@ -160,11 +194,6 @@ private_marker="private-$project"
 export SMOKE_RESOURCE_ATTRIBUTES="smoke.marker=$private_marker"
 export ORDERS_TEST_SHUTDOWN_TIMEOUT=8s
 start_pair
-for svc in catalog orders; do
-    expected=${CATALOG_IMAGE:?}
-    if [[ $svc == orders ]]; then expected=${ORDERS_IMAGE:?}; fi
-    [[ $(docker inspect --format '{{.Image}}' "$(compose ps -q "$svc")") == "$expected" ]]
-done
 export EXPECT_TITLE="Tea 100 g"
 go test -count=1 -tags integration -v ./tests/contract
 compose exec -T db psql -v ON_ERROR_STOP=1 -U catalog_migrator -d catalog \
