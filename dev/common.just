@@ -40,12 +40,12 @@ _fresh: _static
 _static:
     actionlint .github/workflows/ci.yml
     @bash dev/service.sh check
-    @bash dev/boundaries.sh "{{ check_tags }}"
     @files=$(gofmt -l services internal/platform {{ extra_go_dirs }}); if [[ -n "$files" ]]; then echo "$files"; exit 1; fi
     go mod tidy -diff
-    go vet ./...
-    @if [[ -n "{{ check_tags }}" ]]; then go vet -tags "{{ check_tags }}" ./...; fi
-    golangci-lint run --build-tags "{{ check_tags }}" ./...
+    @bash dev/boundaries.sh "{{ check_tags }}"
+
+lint-review:
+    @bash dev/boundaries.sh "{{ check_tags }}" --review
 
 evidence:
     @bash dev/evidence.sh

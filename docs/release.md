@@ -17,7 +17,9 @@ For a PR, GitHub checks the proposed merge commit against the PR base. To repeat
 
 On a push to `main`, CI compares schemas with the pre-push commit. Each push has a distinct concurrency group, so a newer push cannot replace a queued or running check. Only superseded PR runs are canceled. An initial push with an all-zero previous SHA and a manual run use the checked-out revision. These runs skip `matrix`. Locally, `contracts` and `verify` default to `HEAD`. Pass the supported revision explicitly for compatibility checks.
 
-`just doctor` checks the active Go compiler against the mise pin and Docker builder in both projects. `just check` validates the workflow with actionlint, [build targets](add-service.md), imports, formatting and module tidiness. In the shop it runs `go vet` with and without the `integration,smoke` tags and golangci-lint with both tags. The [linter configuration](../.golangci.yml) enables depguard, bodyclose, errorlint and nilness.
+`just doctor` checks the active Go compiler against the mise pin and Docker builder in both projects. `just check` validates the workflow with actionlint, [build targets](add-service.md), formatting and module tidiness. It runs the [Go validation matrix](lint.md) and regular tests. Use `just lint-review` for additional advisory findings.
+
+The [Catalog TLS contract test](../tests/contract/catalog_test.go) deliberately sets a TLS 1.2 ceiling and checks rejection. Its [G402 exception](../.golangci.yml) matches this file, message and dialer only. Catalog maintainers should remove it when the negative test changes. The HTTP starter omits this exception.
 
 `just test <service>` and `just check` allow Go to reuse successful test results. Both `just verify` and `just pr` run the same static checks once, verify the module cache and force fresh unit and race tests with `-count=1`. Live dependency tests also force fresh execution. To repeat the runtime checks separately, build with `just images` and run `just smoke-runtime` for the [container limits](../dev/runtime.yaml) scenario.
 
