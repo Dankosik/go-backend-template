@@ -1,0 +1,106 @@
+//go:build integration
+
+package pgtest
+
+import (
+	"context"
+	"log"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"testing"
+	"time"
+)
+
+type App struct {
+	API, Admin string
+}
+
+func LocalApp(t *testing.T, database, address string) App {
+	t.Helper()
+	logger, writer, flags := slog.Default(), log.Writer(), log.Flags()
+	t.Cleanup(func() {
+		slog.SetDefault(logger)
+		log.SetOutput(writer)
+		log.SetFlags(flags)
+	})
+	for _, k := range []string{"LOG_LEVEL", "DB_MAX_CONNS", "STARTUP_TIMEOUT", "SHUTDOWN_TIMEOUT", "READINESS_DRAIN_DELAY",
+		"MAX_IN_FLIGHT", "TLS_CA_FILE", "TLS_CERT_FILE", "TLS_KEY_FILE", "OTEL_EXPORTER_OTLP_ENDPOINT"} {
+		t.Setenv(k, "")
+	}
+	t.Setenv("APP_ENV", "local")
+	t.Setenv("DATABASE_URL", os.Getenv(database))
+	for _, key := range []string{address, "ADMIN_ADDR"} {
+		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = listener.Close() }()
+		t.Setenv(key, listener.Addr().String())
+	}
+	return App{API: os.Getenv(address), Admin: os.Getenv("ADMIN_ADDR")}
+}
+
+func (a App) Start(t *testing.T, run func(context.Context) error) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	var err error
+	go func() {
+		err = run(ctx)
+		close(done)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case <-done:
+			if err != nil {
+				t.Errorf("Run: %v", err)
+			}
+		case <-time.After(12 * time.Second):
+			t.Fatal("Run did not return after cancellation")
+		}
+		for _, addr := range []string{a.API, a.Admin} {
+			listener, err := net.Listen("tcp", addr)
+			if err != nil {
+				t.Errorf("listener still bound after Run: %v", err)
+				continue
+			}
+			_ = listener.Close()
+		}
+	})
+	timeout := time.After(6 * time.Second)
+	poll := time.NewTicker(10 * time.Millisecond)
+	defer poll.Stop()
+	for {
+		select {
+		case <-done:
+			t.Fatalf("Run exited during startup: %v", err)
+		case <-timeout:
+			t.Fatal("admin listener did not start")
+		case <-poll.C:
+			if conn, err := net.DialTimeout("tcp", a.Admin, time.Second); err == nil {
+				_ = conn.Close()
+				a.CheckHealth(t)
+				return
+			}
+		}
+	}
+}
+
+func (a App) CheckHealth(t *testing.T) {
+	t.Helper()
+	client := &http.Client{Timeout: 2 * time.Second}
+	defer client.CloseIdleConnections()
+	for _, path := range []string{"/livez", "/readyz"} {
+		resp, err := client.Get("http://" + a.Admin + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s returned %s", path, resp.Status)
+		}
+	}
+}

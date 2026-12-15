@@ -131,6 +131,9 @@ func ordersEndpoint(t *testing.T, media string) func(key, body string) reply {
 			return reply{err: err}
 		}
 		defer func() { _ = res.Body.Close() }()
+		if res.Header.Get("Cache-Control") != "no-store" || res.Header.Get("X-Content-Type-Options") != "nosniff" {
+			return reply{err: errors.New("missing no-store or nosniff on the wire")}
+		}
 		const limit = 64 << 10
 		data, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
 		if len(data) > limit {

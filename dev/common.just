@@ -32,11 +32,13 @@ images:
     @bash dev/service.sh images
 
 check:
+    actionlint .github/workflows/ci.yml
     @bash dev/service.sh check
     @files=$(gofmt -l services internal/platform {{ extra_go_dirs }}); if [[ -n "$files" ]]; then echo "$files"; exit 1; fi
     go mod tidy -diff
     go mod verify
     go vet ./...
+    go vet -tags integration,smoke ./...
     golangci-lint run --build-tags integration,smoke ./...
     go test -count=1 ./...
 
