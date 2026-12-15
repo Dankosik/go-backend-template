@@ -4,6 +4,8 @@ Template tags identify source snapshots. Track deployed service versions separat
 
 ## Unreleased
 
+- `just check` enforces service ownership and adapter boundaries using the current module path in both the full template and generated projects.
+
 - The full template provisions each migration directory on `just up` and verifies upgrades in disposable databases. Add `verify.sql` for additional owners as described in [PostgreSQL checks](docs/add-service.md#postgresql-checks). Catalog checks its lookup permissions from the repository.
 
 - Orders now asks for an authorized buyer on each create or replay. Update internal `httpapi.New` callers to pass an access function. The local demo still uses `demo-buyer` and refuses production startup.
