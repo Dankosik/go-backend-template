@@ -1,0 +1,22 @@
+package __APP__
+
+import (
+	"context"
+	"errors"
+
+	"__MODULE__/internal/platform/bootstrap"
+	__DOMAIN_IMPORT__
+)
+
+func Run(ctx context.Context) error {
+	cfg, err := bootstrap.Load(service, "127.0.0.1:8081")
+	if err != nil {
+		return err
+	}
+	if !cfg.Local {
+		return errors.New("configure authentication before enabling the sample outside local mode")
+	}
+	return bootstrap.Run(ctx, cfg, func(startup context.Context, app *bootstrap.App) (bootstrap.API, error) {
+		return endpoint(startup, cfg.Settings, app, __VALIDATOR__ context.Context.Err)
+	})
+}

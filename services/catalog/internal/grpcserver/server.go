@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	catalogv1 "example.com/shop/internal/gen/go/shop/catalog/v1"
+	"example.com/shop/internal/shared/productid"
 	"example.com/shop/services/catalog/internal/catalog"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -31,7 +32,7 @@ func New(svc Lookup) *Server { return &Server{svc: svc} }
 
 func (s *Server) GetProduct(ctx context.Context, req *catalogv1.GetProductRequest) (*catalogv1.GetProductResponse, error) {
 	id := req.GetProductId()
-	if !catalog.ValidProductID(id) {
+	if !productid.Valid(id) {
 		return nil, lookupError(ctx, catalog.ErrInvalidProductID)
 	}
 	if err := requestError(ctx); err != nil {

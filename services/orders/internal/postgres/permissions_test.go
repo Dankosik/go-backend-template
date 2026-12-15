@@ -5,8 +5,6 @@ package postgres_test
 import (
 	"testing"
 
-	"github.com/jackc/pgx/v5"
-
 	"example.com/shop/internal/platform/pgtest"
 )
 
@@ -21,20 +19,6 @@ func TestApplicationPermissions(t *testing.T) {
 		t.Fatalf("unexpected orders application privileges (role=%q excess=%t)", role, excess)
 	}
 
-	tx, err := pool.Begin(ctx)
-	if err != nil {
-		t.Fatal("cannot begin DDL permission check")
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	_, err = tx.Exec(ctx, `CREATE TABLE public.permission_probe (n integer)`)
-	pgtest.RequireDenied(t, err)
-
-	foreign := config.ConnConfig.Copy()
-	foreign.Database = pgtest.Config(t, "CATALOG_DATABASE_URL").ConnConfig.Database
-	conn, err := pgx.ConnectConfig(ctx, foreign)
-	if err == nil {
-		_ = conn.Close(ctx)
-		t.Fatal("application role connected to peer database")
-	}
-	pgtest.RequireDenied(t, err)
+	pgtest.RequireCreateTableDenied(t, ctx, pool)
+	pgtest.RequirePeerDatabaseDenied(t, ctx, pool, "CATALOG_DATABASE_URL")
 }

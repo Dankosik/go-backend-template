@@ -1,0 +1,49 @@
+package app
+
+import (
+	"context"
+	"errors"
+
+	validationv1 "__MODULE__/internal/gen/go/example/validation/v1"
+	"__MODULE__/internal/platform/bootstrap"
+	"__MODULE__/internal/platform/budget"
+	"__MODULE__/internal/platform/grpcx"
+	"__MODULE__/internal/platform/httpx"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+)
+
+func Run(ctx context.Context) error {
+	cfg, err := bootstrap.Load(service, "127.0.0.1:8082")
+	if err != nil {
+		return err
+	}
+	if !cfg.Local {
+		return errors.New("configure authentication before enabling the sample outside local mode")
+	}
+	api, err := httpx.LoadConfig()
+	if err != nil {
+		return err
+	}
+	peer, err := grpcx.LoadClient(cfg.Local, "VALIDATION", "127.0.0.1:9090", api.Timeout)
+	if err != nil {
+		return err
+	}
+	return bootstrap.Run(ctx, cfg, func(startup context.Context, app *bootstrap.App) (bootstrap.API, error) {
+		conn, err := peer.Connect(app)
+		if err != nil {
+			return bootstrap.API{}, err
+		}
+		client := validationv1.NewValidationServiceClient(conn)
+		validate := func(ctx context.Context, name string) (bool, error) {
+			call, cancel := budget.Child(ctx, peer.Timeout, 0)
+			defer cancel()
+			_, err := client.ValidateName(call, &validationv1.ValidateNameRequest{Name: name})
+			if status.Code(err) == codes.InvalidArgument {
+				return false, nil
+			}
+			return err == nil, err
+		}
+		return endpoint(startup, cfg.Settings, app, validate, context.Context.Err)
+	})
+}

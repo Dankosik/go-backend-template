@@ -54,6 +54,12 @@ linters:
               desc: Keep HTTP in transport adapters
             - pkg: database/sql
               desc: Keep SQL in postgres
+            - pkg: log
+              desc: Emit domain outcomes and map them to technical events at the application boundary
+            - pkg: os$
+              desc: Load process settings in app
+            - pkg: go.opentelemetry.io/
+              desc: Keep instrumentation outside business operations
         transports:
           files:
             - '**/services/*/internal/httpapi/*.go'
@@ -66,6 +72,18 @@ linters:
               desc: Inject a domain operation instead of using pgx in a transport
             - pkg: database/sql
               desc: Keep SQL in the storage adapter
+        shared:
+          files:
+            - '**/internal/shared/*.go'
+            - '**/internal/shared/**/*.go'
+            - '!$test'
+          allow:
+            - $gostd
+          deny:
+            - pkg: net/http
+              desc: Keep HTTP in transport adapters
+            - pkg: database/sql
+              desc: Keep SQL in storage adapters
     errcheck:
       check-blank: false
       check-type-assertions: false

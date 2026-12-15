@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"example.com/shop/internal/platform/server"
+	"example.com/shop/internal/platform/httpx"
 	"example.com/shop/services/orders/internal/httpapi"
 	"example.com/shop/services/orders/internal/orders"
 )
@@ -40,7 +40,7 @@ func TestPanicBeforeResponse(t *testing.T) {
 				return canary, nil
 			}, time.Second)
 			w := httptest.NewRecorder()
-			server.GuardHTTP(h, 0, httpapi.GuardError).ServeHTTP(w, request(validBody))
+			httpx.Handler(h, "POST /orders", 0).ServeHTTP(w, request(validBody))
 			checkProblem(t, w, 500, "internal_error")
 			var event struct{ Msg, Level string }
 			if err := json.Unmarshal(logs.Bytes(), &event); err != nil || event.Msg == "" || event.Level != "ERROR" {
@@ -68,7 +68,7 @@ func requireAbort(t *testing.T, h http.Handler, w http.ResponseWriter) {
 			t.Errorf("expected http.ErrAbortHandler, got %T", got)
 		}
 	}()
-	server.GuardHTTP(h, 0, httpapi.GuardError).ServeHTTP(w, request(validBody))
+	httpx.Handler(h, "POST /orders", 0).ServeHTTP(w, request(validBody))
 }
 
 func TestPreserveAbortHandler(t *testing.T) {

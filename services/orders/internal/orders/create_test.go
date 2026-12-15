@@ -166,7 +166,10 @@ func TestCreateValidatesBeforeIO(t *testing.T) {
 	key, in, _ := request()
 	check := func(t *testing.T, k orders.RequestKey, i orders.CreateInput) {
 		t.Helper()
-		p := ports{}
+		p := ports{find: func(context.Context, orders.RequestKey) (orders.StoredDraft, bool, error) {
+			t.Fatalf("invalid request reached the repository: key=%+v input=%+v", k, i)
+			return orders.StoredDraft{}, false, nil
+		}}
 		_, err := orders.New(p, p).Create(t.Context(), k, i)
 		if !errors.Is(err, orders.ErrInvalidRequest) {
 			t.Fatalf("Create(%+v, %+v) error = %v, want invalid request", k, i, err)

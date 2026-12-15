@@ -1,0 +1,26 @@
+package domain
+
+import (
+	"context"
+	"strings"
+	"unicode/utf8"
+)
+
+type Validator struct {
+	Blocked func(context.Context, string) (bool, error)
+}
+
+func (v Validator) Validate(ctx context.Context, name string) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	name = strings.TrimSpace(name)
+	if name == "" || !utf8.ValidString(name) || strings.ContainsRune(name, 0) {
+		return false, nil
+	}
+	if v.Blocked == nil {
+		return true, nil
+	}
+	blocked, err := v.Blocked(ctx, name)
+	return !blocked && err == nil, err
+}

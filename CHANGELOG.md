@@ -4,16 +4,22 @@ Template tags identify source snapshots. Track deployed service versions separat
 
 ## Unreleased
 
+- Compose a service from a transport and optional clients or storage. Preview component updates with `just add-component`. The [five-service demo](docs/five-services.md) covers typed operations, a shared Inventory client, a periodic worker and recovery after losing the dependency.
+- Orders and Catalog use shared HTTP and RPC settings, client budgets and fixed technical events. Orders retains its authorization, payload, replay and unknown-commit behavior. Unary RPCs now accept `RPC_TIMEOUT` with the same two-second default.
 - Use `just quick` for host-only feedback or `CHECK_JOBS=2 just check` for the full [validation matrix](docs/lint.md#check-modes) in two groups. Sequential checks remain the default.
 
 - Start with [native Go commands](README.md#start-with-go). Local checks reuse successful tests. Full verification checks the module cache, runs fresh tests and rejects edits to published migrations.
 - HTTP projects include handler tests and separate local configuration. A dirty source produces a preview revision. Use `just check-starter full` to rehearse a committed two-service project.
 - CI restores Go caches before tool installation. Rebuild with `just images` to record local image IDs. Verify new migration checksums from the extracted [evidence directory](docs/release.md#verifying-the-evidence).
+- `just check` runs the [Go validation matrix](docs/lint.md) in both the template and generated projects. Run `just lint-review` for additional findings. Review existing services against the new checks when upgrading.
+
+- The full template adds six [service profiles](docs/add-service.md#service-profiles). Run `just check-profiles` to exercise them. The standalone starter stays HTTP-only.
+- Catalog and Orders now share process startup, telemetry and instrumented transports. The [platform guide](docs/architecture.md#platform-wiring) covers strict JSON, problem responses, unary gRPC and bounded outbound HTTP. Existing routes, Catalog messages, databases and recovery rules are unchanged.
 
 - Orders sends early HTTP/1 rejections without waiting for the body. See [diagnosing Orders 503s](docs/operations.md#diagnose-orders-503s) for recovery by problem code.
 - The PostgreSQL and both application test suites now check for leaked goroutines. Tests use a [shared helper](internal/platform/logtest/default.go) to restore the process loggers.
 - `just verify` reports [Squawk warnings](docs/release.md#review-new-migrations) for new forward migrations. The migration history and rollback checks remain mandatory.
-- `just check` runs the [Go validation matrix](docs/lint.md) in both the template and generated projects. Run `just lint-review` for additional findings. Review existing services against the new checks when upgrading.
+- Catalog and Orders share [product ID validation](docs/architecture.md#choosing-shared-packages) and PostgreSQL permission probes. When adopting the pool change, replace the former `pg.Open` and `pg.OpenVerified` calls with `pg.Open(startup, db, cfg.Local)` using `pg.Settings` and the server profile. No schema or wire changes are required.
 
 ## 1.4.0 · 2026-12-15
 

@@ -1,0 +1,27 @@
+package domain
+
+import (
+	"context"
+	"errors"
+	"testing"
+)
+
+func TestValidate(t *testing.T) {
+	called := 0
+	v := Validator{Blocked: func(_ context.Context, name string) (bool, error) {
+		called++
+		if name == "unavailable" {
+			return false, errors.New("unavailable")
+		}
+		return name == "Blocked", nil
+	}}
+	for _, name := range []string{"", "\t ", " Blocked ", "Alice", "unavailable"} {
+		valid, err := v.Validate(t.Context(), name)
+		if valid != (name == "Alice") || (err != nil) != (name == "unavailable") {
+			t.Errorf("Validate(%q) = %t, %v", name, valid, err)
+		}
+	}
+	if called != 3 {
+		t.Fatalf("made %d lookups, want 3", called)
+	}
+}

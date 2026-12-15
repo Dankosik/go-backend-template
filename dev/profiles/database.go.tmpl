@@ -1,0 +1,26 @@
+package __APP__
+
+import (
+	"context"
+	"errors"
+
+	"__MODULE__/internal/platform/bootstrap"
+	"__MODULE__/internal/platform/bootstrap/pgapp"
+	__DOMAIN_IMPORT__
+	"__MODULE__/services/__SERVICE__/internal/postgres"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+func Run(ctx context.Context) error {
+	cfg, err := pgapp.Load(service, "127.0.0.1:8081")
+	if err != nil {
+		return err
+	}
+	if !cfg.Local {
+		return errors.New("configure authentication before enabling the sample outside local mode")
+	}
+	return pgapp.Run(ctx, cfg, func(startup context.Context, app *bootstrap.App, pool *pgxpool.Pool) (bootstrap.API, error) {
+		rules := postgres.Rules{Pool: pool}
+		return endpoint(startup, cfg.Settings, app, __VALIDATOR__ rules.Ready)
+	})
+}

@@ -12,7 +12,7 @@ If a unary handler panics, the RPC interceptor returns `INTERNAL` without the pa
 
 Run `just up`, `just migrate catalog`, `just seed` and `just run catalog`. The `catalog_app` role has SELECT on `public.products` in the catalog database. A separate `catalog_migrator` role performs DDL. Since v1.0.0, Catalog has required revision 2 with `display_title`. At startup and on `/readyz`, Catalog checks column access with `LIMIT 0`.
 
-The defaults are `GRPC_ADDR=127.0.0.1:9090` and `ADMIN_ADDR=127.0.0.1:8081`. RPC handling has a two-second budget and a 64 KiB message limit. With `APP_ENV=production`, Catalog requires verified TLS for every PostgreSQL target, including fallbacks, mTLS for gRPC and HTTPS for enabled OTLP export.
+The defaults are `GRPC_ADDR=127.0.0.1:9090` and `ADMIN_ADDR=127.0.0.1:8081`. RPC handling defaults to `RPC_TIMEOUT=2s` and a 64 KiB message limit. With `APP_ENV=production`, Catalog requires verified TLS for every PostgreSQL target, including fallbacks, mTLS for gRPC and HTTPS for enabled OTLP export.
 
 With mTLS, Catalog presents a server certificate and requires a valid client certificate from a trusted issuer. Dedicate that CA to approved clients. Chain validation alone does not restrict access to a particular client name. The product owns operation-level authorization.
 

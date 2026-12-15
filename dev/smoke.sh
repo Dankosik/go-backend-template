@@ -7,7 +7,7 @@ check_image() (
     local name=$1 script="services/$1/smoke.sh"
     if [[ $name == *.* ]]; then script="services/${name%%.*}/cmd/${name#*.}/smoke.sh"; fi
     [[ -s $script ]] || fail "Missing image scenario: $script"
-    shellcheck "$script"
+    shellcheck -x "$script"
     local image container
     image=$(image_id "$name")
     container="gbt-$name-$(openssl rand -hex 8)"

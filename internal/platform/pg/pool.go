@@ -11,14 +11,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-func Open(ctx context.Context, dsn string, maxConns int32) (*pgxpool.Pool, error) {
-	return open(ctx, dsn, maxConns, false)
-}
-
-func OpenVerified(ctx context.Context, dsn string, maxConns int32) (*pgxpool.Pool, error) {
-	return open(ctx, dsn, maxConns, true)
-}
-
 func CloseStep(pool *pgxpool.Pool) server.Step {
 	return server.Step{Name: "database", Run: func(context.Context) error {
 		pool.Close()
@@ -38,7 +30,7 @@ func verifiedTLS(cfg *pgxpool.Config) bool {
 	return valid(cfg.ConnConfig.TLSConfig)
 }
 
-func open(ctx context.Context, dsn string, maxConns int32, requireTLS bool) (*pgxpool.Pool, error) {
+func Open(ctx context.Context, settings Settings, local bool) (*pgxpool.Pool, error) {
 	if ctx == nil {
 		return nil, errors.New("postgres: startup deadline required")
 	}
@@ -48,11 +40,11 @@ func open(ctx context.Context, dsn string, maxConns int32, requireTLS bool) (*pg
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	cfg, err := poolConfig(dsn, maxConns)
+	cfg, err := poolConfig(settings.DatabaseURL, settings.MaxConns)
 	if err != nil {
 		return nil, err
 	}
-	if requireTLS && !verifiedTLS(cfg) {
+	if !local && !verifiedTLS(cfg) {
 		return nil, errors.New("postgres: verified TLS required on all targets")
 	}
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)

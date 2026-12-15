@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"example.com/shop/internal/platform/logtest"
+	"example.com/shop/services/orders/internal/diagnostics"
 	"example.com/shop/services/orders/internal/orders"
 )
 
@@ -72,6 +73,7 @@ func TestCreateEvents(t *testing.T) {
 			s := orders.NewWithConfirmation(p, p, func(_ context.Context, inserted bool) {
 				confirmations = append(confirmations, inserted)
 			})
+			s.Record = diagnostics.Record
 			got, err := s.Create(t.Context(), key, in)
 			if !slices.Equal(confirmations, tc.confirmations) {
 				t.Fatalf("confirmations = %v, want %v", confirmations, tc.confirmations)

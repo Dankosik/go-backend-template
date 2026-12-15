@@ -1,43 +1,21 @@
 package app
 
 import (
-	"crypto/tls"
-
-	"example.com/shop/internal/platform/pg"
-	"example.com/shop/internal/platform/server"
-	"google.golang.org/grpc/credentials"
+	"example.com/shop/internal/platform/bootstrap/pgapp"
+	"example.com/shop/internal/platform/grpcx"
 )
 
 type config struct {
-	server.Settings
-	db        pg.Settings
-	collector string
-	addr      string
-	transport credentials.TransportCredentials
+	pgapp.Config
+	rpc grpcx.ServerConfig
 }
 
 func loadConfig() (config, error) {
 	var c config
 	var err error
-	if c.Settings, err = server.Load("127.0.0.1:8081"); err != nil {
+	if c.Config, err = pgapp.Load("catalog", "127.0.0.1:8081"); err != nil {
 		return c, err
 	}
-	if c.db, err = pg.LoadSettings(); err != nil {
-		return c, err
-	}
-	if c.collector, err = server.CollectorEndpoint(c.Local); err != nil {
-		return c, err
-	}
-	if c.addr, err = server.Address("GRPC_ADDR", "127.0.0.1:9090"); err != nil {
-		return c, err
-	}
-	identity, err := server.TLS(c.Local)
-	if err != nil {
-		return c, err
-	}
-	if identity != nil {
-		identity.ClientAuth = tls.RequireAndVerifyClientCert
-		c.transport = credentials.NewTLS(identity)
-	}
-	return c, nil
+	c.rpc, err = grpcx.LoadServer(c.Local)
+	return c, err
 }

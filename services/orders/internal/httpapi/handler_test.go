@@ -312,6 +312,27 @@ func TestServiceErrors(t *testing.T) {
 	}
 }
 
+func TestCancellationDoesNotOverwriteCommitOutcome(t *testing.T) {
+	for _, unknown := range []bool{false, true} {
+		ctx, cancel := context.WithCancel(t.Context())
+		h := httpapi.New(createFunc(func(ctx context.Context, _ orders.RequestKey, _ orders.CreateInput) (orders.Draft, error) {
+			cancel()
+			if unknown {
+				return orders.Draft{}, errors.Join(ctx.Err(), orders.ErrOutcomeUnknown)
+			}
+			return orders.Draft{ID: "confirmed"}, nil
+		}), grant("buyer"), time.Second)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, request(validBody).WithContext(ctx))
+		cancel()
+		if unknown {
+			checkProblem(t, w, 503, "outcome_unknown")
+		} else if w.Code != 201 || !strings.Contains(w.Body.String(), "confirmed") {
+			t.Fatalf("confirmed draft lost: %d %s", w.Code, w.Body)
+		}
+	}
+}
+
 func TestInvalidConfigurationCannotMount(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
@@ -359,6 +380,55 @@ func TestSlowBodyOverHTTP(t *testing.T) {
 	var p struct{ Code string }
 	if err := json.NewDecoder(res.Body).Decode(&p); err != nil || res.StatusCode != 408 || p.Code != "request_timeout" {
 		t.Fatalf("slow body: %d %+v %v", res.StatusCode, p, err)
+	}
+}
+
+func TestOperationTimeoutPreservesHTTP1Connection(t *testing.T) {
+	h := httpapi.New(createFunc(func(ctx context.Context, key orders.RequestKey, _ orders.CreateInput) (orders.Draft, error) {
+		if key.Key == "slow" {
+			<-ctx.Done()
+			return orders.Draft{}, ctx.Err()
+		}
+		return orders.Draft{ID: "ord_next"}, nil
+	}), grant("buyer"), 100*time.Millisecond)
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h.ServeHTTP(w, r)
+		if r.Header.Get("Idempotency-Key") == "slow" {
+			select {
+			case <-r.Context().Done():
+			case <-time.After(100 * time.Millisecond):
+			}
+		}
+	}))
+	defer s.Close()
+	dialer := net.Dialer{Timeout: time.Second}
+	conn, err := dialer.DialContext(t.Context(), "tcp", s.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	if err := conn.SetDeadline(time.Now().Add(4 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	reader := bufio.NewReader(conn)
+	for _, tc := range []struct {
+		key  string
+		want int
+	}{{"slow", 504}, {"next", 201}} {
+		req := request(validBody)
+		req.Header.Set("Idempotency-Key", tc.key)
+		if err := req.Write(conn); err != nil {
+			t.Fatal(err)
+		}
+		resp, err := http.ReadResponse(reader, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if err != nil || resp.StatusCode != tc.want {
+			t.Fatalf("%s: got %d %s, error %v, want %d", tc.key, resp.StatusCode, body, err, tc.want)
+		}
 	}
 }
 

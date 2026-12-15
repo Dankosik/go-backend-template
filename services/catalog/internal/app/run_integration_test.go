@@ -18,13 +18,15 @@ import (
 
 	catalogv1 "example.com/shop/internal/gen/go/shop/catalog/v1"
 	"example.com/shop/internal/platform/pgtest"
+	"example.com/shop/internal/platform/testkit"
 	"example.com/shop/services/catalog/internal/app"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 )
 
 func TestCatalogRun(t *testing.T) {
-	service := pgtest.LocalApp(t, "CATALOG_DATABASE_URL", "GRPC_ADDR")
+	service := testkit.LocalApp(t, "GRPC_ADDR")
+	t.Setenv("DATABASE_URL", os.Getenv("CATALOG_DATABASE_URL"))
 	creds := loopbackIdentity(t)
 	t.Run("production rejects plaintext database", func(t *testing.T) {
 		t.Setenv("APP_ENV", "production")

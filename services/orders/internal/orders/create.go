@@ -3,8 +3,9 @@ package orders
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"regexp"
+
+	"example.com/shop/internal/shared/productid"
 )
 
 type Repository interface {
@@ -21,6 +22,23 @@ type Service struct {
 	repo      Repository
 	catalog   Catalog
 	confirmed func(context.Context, bool)
+	Record    func(context.Context, Event)
+}
+
+type Event uint8
+
+const (
+	DraftLookupFailed Event = iota
+	DraftReplayed
+	CatalogLookupFailed
+	CommitUnknown
+	DraftWriteFailed
+)
+
+func (s *Service) record(ctx context.Context, event Event) {
+	if s.Record != nil {
+		s.Record(ctx, event)
+	}
 }
 
 func New(repo Repository, catalog Catalog) *Service {
@@ -32,7 +50,7 @@ func NewWithConfirmation(repo Repository, catalog Catalog, confirmed func(contex
 }
 
 func (s *Service) Create(ctx context.Context, key RequestKey, input CreateInput) (Draft, error) {
-	if !ValidRequestToken(key.BuyerID) || !ValidRequestToken(key.Key) || !ValidProductID(input.ProductID) ||
+	if !ValidRequestToken(key.BuyerID) || !ValidRequestToken(key.Key) || !productid.Valid(input.ProductID) ||
 		input.ExpectedPriceMinor < 0 || !ValidCurrencyCode(input.Currency) {
 		return Draft{}, ErrInvalidRequest
 	}
@@ -41,13 +59,13 @@ func (s *Service) Create(ctx context.Context, key RequestKey, input CreateInput)
 	}
 	stored, found, err := s.repo.Find(ctx, key)
 	if err != nil {
-		slog.WarnContext(ctx, "draft lookup failed")
+		s.record(ctx, DraftLookupFailed)
 		return Draft{}, err
 	}
 	if found {
 		draft, err := s.confirm(ctx, stored, input, false)
 		if err == nil {
-			slog.InfoContext(ctx, "draft replayed")
+			s.record(ctx, DraftReplayed)
 		}
 		return draft, err
 	}
@@ -58,7 +76,7 @@ func (s *Service) Create(ctx context.Context, key RequestKey, input CreateInput)
 	item, err := s.catalog.GetProduct(ctx, input.ProductID)
 	if err != nil {
 		if !errors.Is(err, ErrProductNotFound) {
-			slog.WarnContext(ctx, "catalog lookup failed")
+			s.record(ctx, CatalogLookupFailed)
 		}
 		return Draft{}, err
 	}
@@ -72,9 +90,9 @@ func (s *Service) Create(ctx context.Context, key RequestKey, input CreateInput)
 	stored, inserted, err := s.repo.InsertOrLoad(ctx, key, input, item)
 	if err != nil {
 		if errors.Is(err, ErrOutcomeUnknown) {
-			slog.WarnContext(ctx, "draft commit unknown")
+			s.record(ctx, CommitUnknown)
 		} else {
-			slog.WarnContext(ctx, "draft write failed")
+			s.record(ctx, DraftWriteFailed)
 		}
 		return Draft{}, err
 	}
@@ -97,7 +115,5 @@ var (
 )
 
 func ValidRequestToken(s string) bool { return tokenPattern.MatchString(s) }
-
-func ValidProductID(id string) bool { return tokenPattern.MatchString(id) }
 
 func ValidCurrencyCode(code string) bool { return currencyPattern.MatchString(code) }

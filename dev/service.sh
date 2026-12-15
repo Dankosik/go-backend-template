@@ -85,6 +85,7 @@ run_service() {
 if [[ ${BASH_SOURCE[0]} != "$0" ]]; then return; fi
 
 case $1 in
+    image-id) service_targets "$2" "$3"; image_id "${targets[0]}"; exit ;;
     check) service_targets; exit ;;
     images|scan) service_targets ;;
     build|image|test) service_targets "$2" "${3:-$2}" ;;

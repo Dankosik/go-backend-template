@@ -1,0 +1,58 @@
+package httpapi
+
+import (
+	"context"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestValidate(t *testing.T) {
+	for _, tt := range []struct {
+		method, target, body string
+		want                 int
+	}{
+		{"GET", "/validate", "", 400},
+		{"GET", "/validate?name=", "", 400},
+		{"GET", "/validate?name=%20%09", "", 400},
+		{"GET", "/validate?name=Alice", "", 204},
+		{"GET", "/validate?name=%FF", "", 400},
+		{"GET", "/validate?name=Alice&name=Bob", "", 400},
+		{"POST", "/validate", `{"name":"Alice"}`, 204},
+		{"POST", "/validate", `{"name":"Alice","other":1}`, 400},
+		{"POST", "/validate", `{"name":"Alice","name":"Alice"}`, 400},
+		{"POST", "/validate", strings.Repeat("x", 16385), 413},
+		{"PUT", "/validate", "", 405},
+		{"GET", "/missing", "", 404},
+	} {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(tt.method, tt.target, strings.NewReader(tt.body))
+		req.Header.Set("Content-Type", "application/json")
+		New(func(_ context.Context, name string) (bool, error) {
+			if name == "\xff" {
+				t.Fatal("sent invalid UTF-8 to the validator")
+			}
+			return name == "Alice", nil
+		}, time.Second).ServeHTTP(rec, req)
+		if rec.Code != tt.want || tt.want >= 400 && rec.Header().Get("Content-Type") != "application/problem+json" {
+			t.Errorf("%s %s returned %d %q, want %d", tt.method, tt.target, rec.Code, rec.Body.String(), tt.want)
+		}
+	}
+}
+
+func TestCanceledValidationDoesNotPublishAResult(t *testing.T) {
+	for _, valid := range []bool{false, true} {
+		ctx, cancel := context.WithCancel(t.Context())
+		req := httptest.NewRequestWithContext(ctx, "GET", "/validate?name=Alice", nil)
+		rec := httptest.NewRecorder()
+		New(func(context.Context, string) (bool, error) {
+			cancel()
+			return valid, nil
+		}, time.Second).ServeHTTP(rec, req)
+		cancel()
+		if rec.Code != 503 || !strings.Contains(rec.Body.String(), "unavailable") {
+			t.Errorf("canceled validation returned %d %s", rec.Code, rec.Body.String())
+		}
+	}
+}

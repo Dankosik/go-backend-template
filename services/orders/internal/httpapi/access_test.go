@@ -125,6 +125,41 @@ func TestCanceledAuthorization(t *testing.T) {
 	}
 }
 
+type cancelAtEOF struct {
+	*strings.Reader
+	cancel context.CancelFunc
+}
+
+func (r cancelAtEOF) Read(p []byte) (int, error) {
+	n, err := r.Reader.Read(p)
+	if r.Len() == 0 {
+		r.cancel()
+		return n, io.EOF
+	}
+	return n, err
+}
+
+func TestCanceledAtEndOfDocument(t *testing.T) {
+	for _, tc := range []struct {
+		body   string
+		status int
+		code   string
+	}{
+		{"{}", 400, "invalid_request"},
+		{validBody, 503, "request_canceled"},
+	} {
+		t.Run(tc.code, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			r := request(tc.body).WithContext(ctx)
+			r.Body = io.NopCloser(cancelAtEOF{strings.NewReader(tc.body), cancel})
+			w := httptest.NewRecorder()
+			httpapi.New(noCreate(t), grant("buyer"), time.Second).ServeHTTP(w, r)
+			checkProblem(t, w, tc.status, tc.code)
+		})
+	}
+}
+
 func TestAuthorizationUsesHandlerDeadline(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := httpapi.New(noCreate(t), func(r *http.Request) (string, error) {

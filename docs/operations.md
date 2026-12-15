@@ -49,7 +49,7 @@ If `/readyz` succeeds but new drafts fail, inspect the unique constraint and ind
 
 Rotate TLS credentials by first distributing the overlapping trust bundle. Restart instances in stages, verify both old and new peers, then rotate leaf certificates and restart again. Keep the old trust roots until rollback to the old certificates is no longer needed. Rehearse gRPC, PostgreSQL and OTLP separately. The examples load TLS material at startup.
 
-Shutdown steps run in order under one deadline. A `forcing request shutdown` warning precedes forced interruption. On total budget exhaustion, the error names the active step (`requests`, `catalog client`, `database` or `telemetry`) and its elapsed time. The process exits unsuccessfully even when cleanup remains blocked.
+Shutdown steps run in order under one deadline. A `forcing request shutdown` warning precedes forced interruption. On total budget exhaustion, the error names the active step (for example `requests`, `workers`, `catalog client`, `database` or `telemetry`) and its elapsed time. The process exits unsuccessfully even when cleanup remains blocked.
 
 When `Serve` returns, readiness fails immediately. `READINESS_DRAIN_DELAY` defaults to zero. A nonnegative duration shorter than `SHUTDOWN_TIMEOUT` keeps the public listener serving during route withdrawal. Choose it from measurements at the actual load balancer. This delay uses the same shutdown budget. With zero delay the public listener begins closing immediately.
 

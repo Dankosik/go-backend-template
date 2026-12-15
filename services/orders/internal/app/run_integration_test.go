@@ -10,11 +10,13 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"example.com/shop/internal/platform/pgtest"
+	"example.com/shop/internal/platform/testkit"
 	"example.com/shop/services/orders/internal/app"
 )
 
@@ -30,7 +32,8 @@ func TestOrdersRunAdmissionAndReplay(t *testing.T) {
 		t.Fatalf("seed replay: %T", err)
 	}
 
-	service := pgtest.LocalApp(t, "ORDERS_DATABASE_URL", "HTTP_ADDR")
+	service := testkit.LocalApp(t, "HTTP_ADDR")
+	t.Setenv("DATABASE_URL", os.Getenv("ORDERS_DATABASE_URL"))
 	t.Setenv("CATALOG_TARGET", "127.0.0.1:1")
 	t.Setenv("MAX_IN_FLIGHT", "1")
 	t.Setenv("REQUEST_TIMEOUT", "8s")

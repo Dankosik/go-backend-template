@@ -16,9 +16,25 @@ func TestLocalConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.addr != "127.0.0.1:8080" || c.target != "127.0.0.1:9090" || c.AdminAddr != "127.0.0.1:8082" || c.requestTimeout != 2*time.Second || c.catalogTimeout != 500*time.Millisecond || c.ShutdownTimeout != 10*time.Second {
+	if c.http.Addr != "127.0.0.1:8080" || c.catalog.Target != "127.0.0.1:9090" || c.AdminAddr != "127.0.0.1:8082" ||
+		c.http.Timeout != 2*time.Second || c.catalog.Timeout != 500*time.Millisecond || c.ShutdownTimeout != 10*time.Second {
 		t.Fatal("unexpected development defaults")
 	}
+	t.Run("service overrides", func(t *testing.T) {
+		t.Setenv("HTTP_ADDR", ":8181")
+		t.Setenv("REQUEST_TIMEOUT", "850ms")
+		t.Setenv("CATALOG_TARGET", "products:9191")
+		t.Setenv("CATALOG_TIMEOUT", "700ms")
+		c, err := loadConfig()
+		if err != nil || c.http.Addr != ":8181" || c.http.Timeout != 850*time.Millisecond ||
+			c.catalog.Target != "products:9191" || c.catalog.Timeout != 700*time.Millisecond {
+			t.Fatalf("unexpected service configuration: %v", err)
+		}
+		t.Setenv("REQUEST_TIMEOUT", "700ms")
+		if _, err := loadConfig(); err == nil || !strings.Contains(err.Error(), "CATALOG_TIMEOUT") {
+			t.Fatal("accepted a catalog call that exhausts the custom request budget")
+		}
+	})
 	for _, tc := range []struct{ name, key, value string }{
 		{"no-profile", "APP_ENV", ""},
 		{"unknown-profile", "APP_ENV", "staging"},

@@ -8,10 +8,9 @@ import (
 	"testing/synctest"
 	"time"
 
-	"example.com/shop/internal/platform/server"
+	"example.com/shop/internal/platform/httpx"
 	"example.com/shop/services/orders/internal/httpapi"
 	"example.com/shop/services/orders/internal/orders"
-	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 )
 
 func TestOrdersGuard(t *testing.T) {
@@ -28,7 +27,7 @@ func TestOrdersGuard(t *testing.T) {
 			}
 			return orders.Draft{}, orders.ErrProductNotFound
 		}), grant("buyer"), time.Second)
-		h = otelhttp.NewHandler(server.GuardHTTP(h, 1, httpapi.GuardError), "POST /orders")
+		h = httpx.Handler(h, "POST /orders", 1)
 		first := httptest.NewRecorder()
 		go func() {
 			defer close(done)

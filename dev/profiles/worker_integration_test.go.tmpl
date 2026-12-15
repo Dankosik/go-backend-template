@@ -1,0 +1,40 @@
+//go:build integration
+
+package app_test
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"testing"
+	"time"
+
+	"__MODULE__/internal/platform/testkit"
+	"__MODULE__/services/__SERVICE__/internal/app"
+)
+
+func TestWorkerPolls(t *testing.T) {
+	polled := make(chan struct{}, 1)
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.Header.Get("traceparent") == "" {
+			t.Error("expected a traced GET")
+		}
+		w.WriteHeader(http.StatusNoContent)
+		select {
+		case polled <- struct{}{}:
+		default:
+		}
+	}))
+	t.Cleanup(target.Close)
+	worker := testkit.LocalApp(t, "")
+	if port := os.Getenv("DB_PORT"); port != "" {
+		t.Setenv("DATABASE_URL", "postgres://__SERVICE___app:__SERVICE___app@127.0.0.1:"+port+"/__SERVICE__?sslmode=disable")
+	}
+	t.Setenv("POLL_URL", target.URL)
+	worker.Start(t, app.Run)
+	select {
+	case <-polled:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no poll received")
+	}
+}

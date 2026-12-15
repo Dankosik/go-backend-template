@@ -27,7 +27,7 @@ cd "$tmp/product"
 MISE_TRUSTED_CONFIG_PATHS="$(pwd -P)/mise.toml"
 export MISE_TRUSTED_CONFIG_PATHS
 unset APP_ENV DATABASE_URL DB_MAX_CONNS OTEL_EXPORTER_OTLP_ENDPOINT
-shellcheck dev/*.sh services/*/smoke.sh
+shellcheck -x dev/*.sh services/*/smoke.sh
 if [[ $mode == full ]]; then
     unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
     export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1

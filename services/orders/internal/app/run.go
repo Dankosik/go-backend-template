@@ -3,92 +3,45 @@ package app
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"net/http"
-	"os"
 
 	catalogv1 "example.com/shop/internal/gen/go/shop/catalog/v1"
-	"example.com/shop/internal/platform/logging"
-	"example.com/shop/internal/platform/observe"
-	"example.com/shop/internal/platform/pg"
-	"example.com/shop/internal/platform/pgmetrics"
-	"example.com/shop/internal/platform/server"
+	"example.com/shop/internal/platform/bootstrap"
+	"example.com/shop/internal/platform/bootstrap/pgapp"
+	"example.com/shop/internal/platform/httpx"
 	"example.com/shop/services/orders/internal/catalogclient"
+	"example.com/shop/services/orders/internal/diagnostics"
 	"example.com/shop/services/orders/internal/httpapi"
 	"example.com/shop/services/orders/internal/orders"
 	"example.com/shop/services/orders/internal/postgres"
-	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
-	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
-	"google.golang.org/grpc"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-func Run(ctx context.Context) (err error) {
+func Run(ctx context.Context) error {
 	c, err := loadConfig()
-	slog.SetDefault(logging.Logger(os.Stdout, "orders", c.Version, c.Level))
 	if err != nil {
 		return err
 	}
-	startup, cancel := context.WithTimeout(ctx, c.StartupTimeout)
-	defer cancel()
-	flush, err := observe.Start(startup, "orders", c.Version, c.collector)
-	if err != nil {
-		return errors.New("telemetry initialization failed")
-	}
-	var drain, closeClient, closeDB server.Step
-	defer func() {
-		err = errors.Join(err, server.Shutdown(c.ShutdownTimeout, drain, closeClient, observe.FlushStep(flush), closeDB))
-	}()
-	open := pg.OpenVerified
-	if c.Local {
-		open = pg.Open
-	}
-	pool, err := open(startup, c.db.DatabaseURL, c.db.MaxConns)
-	if err != nil {
-		return errors.New("database startup failed")
-	}
-	closeDB = pg.CloseStep(pool)
-	admission := server.NewAdmission(c.MaxInFlight)
-	var confirmed func(context.Context, bool)
-	if c.collector != "" {
-		if err := observe.RegisterAdmission(admission); err != nil {
-			return errors.New("telemetry initialization failed")
+	return pgapp.Run(ctx, c.Config, func(_ context.Context, app *bootstrap.App, pool *pgxpool.Pool) (bootstrap.API, error) {
+		var confirmed func(context.Context, bool)
+		if c.ExportEnabled() {
+			confirmed, err = draftConfirmation()
+			if err != nil {
+				return bootstrap.API{}, errors.New("telemetry initialization failed")
+			}
 		}
-		confirmed, err = draftConfirmation()
+		conn, err := c.catalog.Connect(app)
 		if err != nil {
-			return errors.New("telemetry initialization failed")
+			return bootstrap.API{}, err
 		}
-		pgmetrics.Record(pool)
-	}
-
-	conn, err := grpc.NewClient(c.target,
-		grpc.WithTransportCredentials(c.transport),
-		grpc.WithStatsHandler(otelgrpc.NewClientHandler()),
-		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(64<<10), grpc.MaxCallSendMsgSize(64<<10)),
-		grpc.WithDisableRetry(), grpc.WithDisableServiceConfig(),
-	)
-	if err != nil {
-		return errors.New("cannot initialize catalog client")
-	}
-	closeClient = server.Step{Name: "catalog client", Run: func(context.Context) error {
-		if conn.Close() != nil {
-			slog.Warn("catalog client close failed")
-		}
-		return nil
-	}}
-	lookup := catalogclient.New(catalogv1.NewCatalogServiceClient(conn), c.catalogTimeout)
-	repo := postgres.New(pool)
-	svc := orders.NewWithConfirmation(repo, lookup, confirmed)
-	handler := httpapi.New(svc, localDemoBuyer, c.requestTimeout)
-	handler = admission.GuardHTTP(handler, httpapi.GuardError)
-	api := server.NewHTTP(otelhttp.NewHandler(handler, "POST /orders"), c.requestTimeout)
-
-	listeners, err := server.Listen(startup, c.addr, c.AdminAddr, api, repo.Ready)
-	if err != nil {
-		return err
-	}
-	drain = listeners.DrainStep(c.ReadinessDrainDelay)
-	cancel()
-	return listeners.Serve(ctx)
+		lookup := catalogclient.New(catalogv1.NewCatalogServiceClient(conn), c.catalog.Timeout)
+		repo := postgres.New(pool)
+		svc := orders.NewWithConfirmation(repo, lookup, confirmed)
+		svc.Record = diagnostics.Record
+		handler := httpapi.New(svc, localDemoBuyer, c.http.Timeout)
+		api := httpx.NewServer(handler, "POST /orders", app.Admission(), c.http.Timeout)
+		return bootstrap.API{Addr: c.http.Addr, Transport: api, Ready: repo.Ready}, nil
+	})
 }
 
 func localDemoBuyer(*http.Request) (string, error) {

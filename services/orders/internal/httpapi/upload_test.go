@@ -16,10 +16,9 @@ import (
 	"testing"
 	"time"
 
-	"example.com/shop/internal/platform/server"
+	"example.com/shop/internal/platform/httpx"
 	"example.com/shop/services/orders/internal/httpapi"
 	"example.com/shop/services/orders/internal/orders"
-	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 )
 
 type readDeadlines struct {
@@ -122,7 +121,7 @@ func TestOrdersRejectBeforeUploadCompletes(t *testing.T) {
 				}
 				return "buyer", nil
 			}, time.Minute)
-			h = otelhttp.NewHandler(server.GuardHTTP(h, 1, httpapi.GuardError), "POST /orders")
+			h = httpx.Handler(h, "POST /orders", 1)
 			s := httptest.NewUnstartedServer(h)
 			s.Config.BaseContext = func(net.Listener) context.Context { return ctx }
 			s.Start()
@@ -187,7 +186,7 @@ func TestOrdersKeepAlive(t *testing.T) {
 	for _, proto := range []int{1, 2} {
 		t.Run(fmt.Sprintf("HTTP%d", proto), func(t *testing.T) {
 			h := httpapi.New(create, grant("buyer"), time.Minute)
-			s := httptest.NewUnstartedServer(server.GuardHTTP(h, 1, httpapi.GuardError))
+			s := httptest.NewUnstartedServer(httpx.Handler(h, "POST /orders", 1))
 			var connections atomic.Int32
 			s.Config.ConnState = func(_ net.Conn, state http.ConnState) {
 				if state == http.StateNew {

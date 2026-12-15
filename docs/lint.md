@@ -16,6 +16,8 @@ Parallel mode alternates the configured host builds between the groups and assig
 
 ## Required checks
 
+The full template also checks service and client boundaries. Business operations report outcomes to adapters. Direct process configuration, logging and OpenTelemetry imports in domain code fail lint. The transport adapters cannot import storage, client packages, workers or bootstrap wiring.
+
 [dev/boundaries.sh](../dev/boundaries.sh) validates the [configuration](../.golangci.yml) and runs the import checks, native Go vet and golangci-lint for each build. It checks the host default, each tag from `check_tags` in the justfile, and the full combination. Both projects default to `integration,smoke`. The last build can miss files with negative constraints. Linux amd64 with cgo disabled covers the default CI image target. Add other shipped targets or tag combinations to the same runner when needed.
 
 To reproduce one build, use the same environment as the recipes.
@@ -28,7 +30,7 @@ golangci-lint run -c .golangci.yml --build-tags=integration ./...
 
 In a Git checkout, the runner compares tracked and non-ignored untracked Go files and module manifests with the union of selected files. Investigate missing files, nested modules and intentional fixtures before changing the scope. A generated project can run the checks before Git initialization. File accounting starts when the project has its own Git root.
 
-- Go enforces internal visibility. The import check derives the current module name and checks service ownership and platform isolation, including test imports. Business code stays within its own domain subtree for local imports. Storage and transports remain separate. Depguard restricts external imports in business and transport code. The layer-specific checks exempt tests. Register custom layers with both checks.
+- Go enforces internal visibility. The import check derives the current module name and checks service ownership and platform isolation, including test imports. Business code can import its own domain subtree and the exact `internal/shared` package paths listed in `shared_packages` in the justfile. Storage and transports remain separate. Depguard restricts external imports in business, shared and transport code. Register custom layers with both checks.
 - The explicit linter list includes tests. It checks error handling, nil flows, resource ownership, synchronization, security-sensitive calls and test reliability. The formatter uses plain gofmt. Generated findings are filtered by the standard generated header. Regenerate at the source. Handwritten consumers still receive all checks.
 - Keep error wrapping deliberate. Wrapping makes a cause observable to callers. Review intentionally discarded errors, especially writes, flushes and finalization. Check that contexts have the right parent and deadline. Verify shutdown and drain lifetimes with tests. Inspect rows errors after iteration and every path out of a transaction. A clean static run cannot prove cleanup, retry safety or absence of races.
 

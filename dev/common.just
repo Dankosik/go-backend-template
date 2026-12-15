@@ -15,8 +15,8 @@ _tools:
     docker buildx version
     openssl version
 
-add-service name:
-    @bash dev/new-service.sh "$1"
+add-service name *options:
+    @bash dev/new-service.sh "$@"
 
 test name:
     @bash dev/service.sh test "$1"
@@ -43,7 +43,7 @@ _fresh: _static
 _static scope="--all":
     actionlint .github/workflows/ci.yml
     @bash dev/service.sh check
-    @files=$(gofmt -l services internal/platform {{ extra_go_dirs }}); if [[ -n "$files" ]]; then echo "$files"; exit 1; fi
+    @files=$(gofmt -l {{ go_dirs }}); if [[ -n "$files" ]]; then echo "$files"; exit 1; fi
     go mod tidy -diff
     @exec bash dev/boundaries.sh "{{ check_tags }}" "$1"
 

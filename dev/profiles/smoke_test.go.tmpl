@@ -1,0 +1,40 @@
+//go:build smoke
+
+package grpcserver_test
+
+import (
+	"context"
+	"os"
+	"testing"
+	"time"
+
+	validationv1 "__MODULE__/internal/gen/go/example/validation/v1"
+	"__MODULE__/internal/platform/grpcx"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/status"
+)
+
+func TestImageValidation(t *testing.T) {
+	target := os.Getenv("VALIDATION_TARGET")
+	if target == "" {
+		t.Fatal("VALIDATION_TARGET is required")
+	}
+	conn, err := grpcx.NewClient(target, insecure.NewCredentials())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	client := validationv1.NewValidationServiceClient(conn)
+	for _, tc := range []struct {
+		name string
+		want codes.Code
+	}{{"Alice", codes.OK}, {"  ", codes.InvalidArgument}, {"Blocked", __BLOCKED_CODE__}} {
+		_, err := client.ValidateName(ctx, &validationv1.ValidateNameRequest{Name: tc.name})
+		if status.Code(err) != tc.want {
+			t.Fatalf("ValidateName(%q) returned %v, want %v", tc.name, err, tc.want)
+		}
+	}
+}

@@ -1,0 +1,44 @@
+package httpapi
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/url"
+	"time"
+	"unicode/utf8"
+
+	"__MODULE__/internal/platform/httpx"
+)
+
+type request struct {
+	Name string `json:"name"`
+}
+
+var errInvalidName = errors.New("invalid name")
+
+func New(validate func(context.Context, string) (bool, error), timeout time.Duration) http.Handler {
+	return httpx.Validate("/validate", httpx.Operation[request, struct{}]{
+		Timeout: timeout, BodyLimit: 16 << 10, InvalidDetail: "Provide a single UTF-8 name.",
+		Handle: func(ctx context.Context, input request) (struct{}, error) {
+			ok, err := validate(ctx, input.Name)
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return struct{}{}, ctxErr
+			}
+			if err == nil && !ok {
+				err = errInvalidName
+			}
+			return struct{}{}, err
+		},
+		Error: func(ctx context.Context, w http.ResponseWriter, err error) {
+			if errors.Is(err, errInvalidName) {
+				httpx.Problem(ctx, w, 400, "invalid_request", "Provide a valid name.")
+				return
+			}
+			httpx.Problem(ctx, w, 503, "unavailable", "Validation unavailable.")
+		},
+	}, func(values url.Values) (request, bool) {
+		name := values.Get("name")
+		return request{Name: name}, len(values["name"]) == 1 && utf8.ValidString(name)
+	})
+}

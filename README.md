@@ -4,6 +4,12 @@
 
 Build and release Go services independently from one module. The example follows an HTTP request through two services, a gRPC call and a PostgreSQL commit. **Orders** checks the idempotency key before asking **Catalog** for the current product. A completed request returns its saved draft on replay, even when Catalog is offline.
 
+See [choosing shared packages](docs/architecture.md#choosing-shared-packages) for how both services validate product IDs, reuse PostgreSQL infrastructure and keep their business models independent.
+
+Start five [business examples](docs/five-services.md) together with `just run-many`. Run `just check-five` to verify the business results, stop Inventory and check recovery. Both commands use isolated Docker resources and publish random loopback ports.
+
+Compose a new service with `just add-service billing http --postgres --grpc-client=inventory`. This creates one HTTP command with a PostgreSQL repository and a managed connection to an existing peer. Use `just add-service gateway http-grpc` when you want a separate RPC server as well. See [service profiles and components](docs/add-service.md#service-profiles).
+
 For a new HTTP-only project, run `just new-project example.org/product profiles ../product` in a Git checkout with the pinned tools. It creates a new directory without the shop, PostgreSQL, the OpenTelemetry SDK or gRPC. To add an HTTP service to an existing project, run `just add-service profiles`. See [adoption](docs/adopt.md), [adding a service](docs/add-service.md) and [choosing dependencies](docs/stack.md).
 
 > **Local demo with synthetic data.** Orders uses one fixed buyer and refuses to start outside the local profile. Keep demo ports on loopback. Before handling real traffic, implement caller authentication, authorization on every request and replay, and the controls in [SECURITY.md](SECURITY.md).

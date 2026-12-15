@@ -1,0 +1,49 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/url"
+	"os"
+	"time"
+
+	"__MODULE__/internal/platform/bootstrap"
+	"__MODULE__/internal/platform/httpclient"
+	"__MODULE__/internal/platform/server"
+	"__MODULE__/internal/platform/worker"
+)
+
+const service = "__SERVICE__"
+
+func endpoint(startup context.Context, cfg server.Settings, app *bootstrap.App, ready func(context.Context) error) (bootstrap.API, error) {
+	target, err := url.Parse(os.Getenv("POLL_URL"))
+	if err != nil || target.Hostname() == "" || target.User != nil || target.Fragment != "" || (target.Scheme != "http" && target.Scheme != "https") {
+		return bootstrap.API{}, errors.New("POLL_URL requires a trusted HTTP or HTTPS target")
+	}
+	opts := worker.Options{Name: "poll", Interval: time.Second, Timeout: 2 * time.Second}
+	var deps dependencies
+	if err := deps.connect(app, cfg.Local, opts.Timeout); err != nil {
+		return bootstrap.API{}, err
+	}
+	healthy, err := worker.Start(startup, app, opts, func(ctx context.Context) error {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, target.String(), nil)
+		if err != nil {
+			return errors.New("cannot create poll request")
+		}
+		code, _, err := httpclient.Do(deps.HTTP, req, 16<<10)
+		if err != nil || code < 200 || code >= 300 {
+			return errors.New("poll failed")
+		}
+		return nil
+	})
+	if err != nil {
+		return bootstrap.API{}, err
+	}
+	return bootstrap.API{Ready: func(ctx context.Context) error {
+		if err := healthy(ctx); err != nil {
+			return err
+		}
+		return ready(ctx)
+	}}, nil
+}
