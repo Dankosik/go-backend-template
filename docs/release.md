@@ -17,7 +17,7 @@ For a PR, GitHub checks the proposed merge commit against the PR base. To repeat
 
 On a push to `main`, CI compares schemas with the pre-push commit. An initial push with an all-zero previous SHA and a manual run use the checked-out revision. These runs skip `matrix`. Locally, `contracts` and `verify` default to `HEAD`. Pass the supported revision explicitly for compatibility checks.
 
-`just check` validates [build targets](add-service.md), formatting and dependencies. It runs `go vet`, golangci-lint with the `integration,smoke` build tags, and regular tests. The [linter configuration](../.golangci.yml) enables depguard, bodyclose, errorlint and nilness.
+`just check` validates [build targets](add-service.md), formatting and dependencies. It runs `go vet`, golangci-lint with the `integration,smoke` build tags, and regular tests. The [linter configuration](../.golangci.yml) enables depguard, bodyclose, errorlint and nilness. Before building the shop images, `just verify` runs `just check-starter` to generate, check, build, exercise and stop a separate HTTP-only project.
 
 `just contracts <base>` checks Buf formatting, lint and breaking changes. It regenerates into a temporary directory, compares against `internal/gen/go` and rejects uncommitted changes there, including untracked files.
 

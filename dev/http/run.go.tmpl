@@ -1,0 +1,44 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"os"
+	"strings"
+	"time"
+
+	"__MODULE__/internal/platform/logging"
+	"__MODULE__/internal/platform/server"
+)
+
+func Run(ctx context.Context) error {
+	cfg, err := server.Load("127.0.0.1:8081")
+	slog.SetDefault(logging.Logger(os.Stdout, "__SERVICE__", cfg.Version, cfg.Level))
+	if err != nil {
+		return err
+	}
+	addr, err := server.Address("HTTP_ADDR", "127.0.0.1:8080")
+	if err != nil {
+		return err
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /validate", validate)
+	startup, cancel := context.WithTimeout(ctx, cfg.StartupTimeout)
+	listeners, err := server.Listen(startup, addr, cfg.AdminAddr, server.NewHTTP(mux, 2*time.Second), context.Context.Err)
+	cancel()
+	if err != nil {
+		return err
+	}
+	err = listeners.Serve(ctx)
+	return errors.Join(err, server.Shutdown(cfg.ShutdownTimeout, server.Step{Name: "requests", Run: listeners.Drain}))
+}
+
+func validate(w http.ResponseWriter, r *http.Request) {
+	if strings.TrimSpace(r.URL.Query().Get("name")) == "" {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}

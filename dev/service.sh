@@ -3,6 +3,15 @@ set -euo pipefail
 
 fail() { echo "$1" >&2; exit 2; }
 
+require_service_name() {
+    local LC_ALL=C
+    [[ $1 =~ ^[a-z][a-z0-9-]*$ && $1 != *- ]] || fail "Invalid service name: $1"
+    case $1 in
+        testdata|vendor) fail "Go package discovery skips services named $1." ;;
+        smoke|evidence) fail "The output directory bin/$1 is reserved." ;;
+    esac
+}
+
 service_targets() {
     local LC_ALL=C dir name actual expected
     local commands=()
@@ -11,7 +20,7 @@ service_targets() {
     for dir in services/*; do
         [[ -d $dir ]] || continue
         name=${dir##*/}
-        [[ $name =~ ^[a-z][a-z0-9-]*$ ]] || fail "Invalid service directory: $dir"
+        require_service_name "$name"
         commands+=("$PWD/$dir/cmd/$name")
         if [[ $# == 0 || $1 == "$name" ]]; then
             services+=("$name")

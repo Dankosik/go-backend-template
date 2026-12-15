@@ -1,0 +1,10 @@
+# HTTP services
+
+Use synthetic data on loopback. Install the tools pinned in `mise.toml`, Docker with Buildx, Bash, curl, OpenSSL, ShellCheck and a C compiler for race tests. Review the files, initialize a new Git repository and commit the starting tree. Activate mise or prefix recipes with `mise exec --`.
+
+- Run `just doctor`, `just check` and `just run <name>`. Check the service README and the admin endpoints `/livez` and `/readyz`. Use SIGTERM for shutdown.
+- Run `just add-service <name>` for another HTTP service. Use lowercase letters, digits and internal hyphens, starting with a letter. Go discovery and build outputs reserve `vendor`, `testdata`, `smoke` and `evidence`. Put optional business logic under `services/<name>/internal/domain`. Update the image scenario, tests and README as the operation changes. Give concurrent processes distinct addresses.
+- Run `just images` and `just smoke`. Every service supplies a Bash scenario that starts its image ID (argument 1) with the given container name (argument 2) and leaves it running. The runner verifies the image and exit status, then attempts to remove the container. Set `IMAGE_PREFIX` to isolate simultaneous builds.
+- Run `just pr <full-base-sha>` before submitting. CI verifies the code and images and saves SBOMs and local image IDs. Provide a trusted registry and verify release digests separately.
+
+Keep the MIT notice. Assign code owners and a private security contact. Restrict admin ports. Supply authentication, authorization, traffic limits and recovery procedures before serving users. Record the version of each deployed image and its configuration. Review upstream changes from `TEMPLATE_REVISION` and port applicable fixes with tests.
