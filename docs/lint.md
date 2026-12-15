@@ -2,6 +2,18 @@
 
 Run `just check` at the module root with the tools pinned in [mise.toml](../mise.toml). Local unit tests can reuse cached results. PR and push verification run the same static checks and force fresh tests. Fix existing and new findings across the whole module. Run `just pr <full-base-sha>` before submitting.
 
+## Check modes
+
+| Command | Coverage |
+|---|---|
+| `just quick` | During edits, check the workflow, service discovery, formatting and module tidiness. Run import checks, vet, the required lint profile and unit tests on the default host build. Skip the other builds and Git file inventory. |
+| `just check` | Run every required build, compare selected files with Git, then run unit tests. Use this before submission. |
+| `CHECK_JOBS=2 just check` | Run the same full matrix in two groups. Each group writes its own diagnostics and file list. Both must succeed. The parent combines the file lists for one Git comparison. |
+
+`CHECK_JOBS` accepts `1` (default) or `2`. It also applies to the full static checks inside `just verify` and `just pr`. Those commands still force fresh tests. `just quick` always uses one group. CI uses the default unless explicitly configured.
+
+Parallel mode alternates the configured host builds between the groups and assigns Linux to the next group. It allows concurrent golangci-lint processes and limits each group's Go tools to four logical processors, preserving lower positive `GOMAXPROCS` settings. Test execution is unchanged. Diagnostics print in group order after both workers finish. On a busy or memory-constrained machine this can take longer or delay the first error. Unset `CHECK_JOBS` to stream results sequentially. Compare both modes on the same edits before choosing a local default.
+
 ## Required checks
 
 The full template also checks service and client boundaries. Business operations report outcomes to adapters. Direct process configuration, logging and OpenTelemetry imports in domain code fail lint. The transport adapters cannot import storage, client packages, workers or bootstrap wiring.

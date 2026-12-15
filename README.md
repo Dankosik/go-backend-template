@@ -73,7 +73,9 @@ Stop each process with Ctrl+C. The command runner can report SIGINT and return 1
 
 ## Develop and verify
 
-Activate mise in your shell or prefix the commands with `mise exec --`. Use `just --list` for the command menu. `just check` and `just test` reuse eligible Go test results. `just verify` and `just pr` verify the module cache and force fresh unit and race tests.
+Activate mise in your shell or prefix the commands with `mise exec --`. Use `just --list` for the command menu. `just quick`, `just check` and `just test` reuse eligible Go test results. `just verify` and `just pr` verify the module cache and force fresh unit and race tests.
+
+During edits, use `just quick` for the host default build. Before submitting, run the full `just check`. Try `CHECK_JOBS=2 just check` to run the same checks in two groups on a machine with headroom. The default is sequential. See [check modes](docs/lint.md#check-modes) for coverage and trade-offs.
 
 | Task | Command |
 |---|---|

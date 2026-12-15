@@ -33,16 +33,19 @@ images:
 check: _static
     go test ./...
 
+quick: (_static "--host")
+    go test ./...
+
 _fresh: _static
     go mod verify
     go test -count=1 ./...
 
-_static:
+_static scope="--all":
     actionlint .github/workflows/ci.yml
     @bash dev/service.sh check
     @files=$(gofmt -l {{ go_dirs }}); if [[ -n "$files" ]]; then echo "$files"; exit 1; fi
     go mod tidy -diff
-    @bash dev/boundaries.sh "{{ check_tags }}"
+    @exec bash dev/boundaries.sh "{{ check_tags }}" "$1"
 
 lint-review:
     @bash dev/boundaries.sh "{{ check_tags }}" --review
