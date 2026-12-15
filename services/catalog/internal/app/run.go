@@ -34,13 +34,7 @@ func Run(ctx context.Context) (err error) {
 	}
 	var drain, closeDB server.Step
 	defer func() {
-		export := server.Step{Name: "telemetry", Run: func(stop context.Context) error {
-			if flush(stop) != nil {
-				slog.Warn("telemetry flush failed")
-			}
-			return nil
-		}}
-		err = errors.Join(err, server.Shutdown(c.ShutdownTimeout, drain, closeDB, export))
+		err = errors.Join(err, server.Shutdown(c.ShutdownTimeout, drain, closeDB, observe.FlushStep(flush)))
 	}()
 	open := pg.OpenVerified
 	if c.Local {
@@ -50,10 +44,7 @@ func Run(ctx context.Context) (err error) {
 	if err != nil {
 		return errors.New("database startup failed")
 	}
-	closeDB = server.Step{Name: "database", Run: func(context.Context) error {
-		pool.Close()
-		return nil
-	}}
+	closeDB = pg.CloseStep(pool)
 	if c.collector != "" {
 		pgmetrics.Record(pool)
 	}

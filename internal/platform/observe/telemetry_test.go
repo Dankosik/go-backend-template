@@ -296,6 +296,30 @@ func TestShutdownDeadline(t *testing.T) {
 	}
 }
 
+func TestFlushStep(t *testing.T) {
+	var out bytes.Buffer
+	defer log.SetOutput(log.Writer())
+	defer log.SetFlags(log.Flags())
+	defer slog.SetDefault(slog.Default())
+	slog.SetDefault(logging.Logger(&out, "test", "v1", slog.LevelWarn))
+	for _, failure := range []error{nil, errors.New(canary)} {
+		calls := 0
+		step := observe.FlushStep(func(ctx context.Context) error {
+			calls++
+			if ctx != t.Context() {
+				t.Error("flush lost its shutdown budget")
+			}
+			return failure
+		})
+		if step.Name != "telemetry" || step.Run(t.Context()) != nil || calls != 1 {
+			t.Fatal("expected one best-effort telemetry flush")
+		}
+		if strings.Contains(out.String(), canary) || strings.Contains(out.String(), "telemetry flush failed") != (failure != nil) {
+			t.Fatalf("unexpected flush diagnostic %s", &out)
+		}
+	}
+}
+
 func TestCollectorFailureRedactsDiagnostics(t *testing.T) {
 	receiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { http.Error(w, canary, http.StatusBadRequest) }))
 	defer receiver.Close()

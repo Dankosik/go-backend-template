@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"example.com/shop/internal/platform/server"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -16,6 +17,13 @@ func Open(ctx context.Context, dsn string, maxConns int32) (*pgxpool.Pool, error
 
 func OpenVerified(ctx context.Context, dsn string, maxConns int32) (*pgxpool.Pool, error) {
 	return open(ctx, dsn, maxConns, true)
+}
+
+func CloseStep(pool *pgxpool.Pool) server.Step {
+	return server.Step{Name: "database", Run: func(context.Context) error {
+		pool.Close()
+		return nil
+	}}
 }
 
 func verifiedTLS(cfg *pgxpool.Config) bool {

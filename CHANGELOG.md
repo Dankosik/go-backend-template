@@ -2,6 +2,14 @@
 
 Template tags identify source snapshots. Track deployed service versions separately.
 
+## 1.2.0 · 2026-12-15
+
+- Every image must pass a smoke scenario. Run `just smoke` after rebuilding and before `just evidence`. Additional services supply `services/<name>/smoke.sh`. Use a separate `IMAGE_PREFIX` per concurrent checkout.
+- The version matrix starts on the base schema, creates a draft before upgrades and checks stored results through mixed revisions, rollback and a Catalog outage. Add new migrations instead of editing existing ones.
+- Catalog enforces the v1 response budget and omits invalid display titles. Invalid required data returns `DATA_LOSS`. Updated Orders translates that status to `502 invalid_catalog_reply`. Older Orders may return 503. Valid snapshots and database schemas are unchanged.
+- Depguard covers nested business packages and the `internal/domain` convention. Run `just new-project` for a standalone HTTP project or `just add-service` to extend an existing one. The template pins yq for project generation.
+- Orders reports the failing operation and initial replay hits without recording request values. The demo services share database and telemetry shutdown steps. Roll back each image with its corresponding configuration.
+
 ## 1.1.0 · 2026-12-15
 
 - Services can use the common HTTP lifecycle and JSON logging without configuring PostgreSQL or importing exporters. Both demo services register pool metrics via otelpgx when OTLP export is enabled.

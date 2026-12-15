@@ -35,22 +35,13 @@ func Run(ctx context.Context) (err error) {
 	}
 	var drain, closeClient, closeDB server.Step
 	defer func() {
-		export := server.Step{Name: "telemetry", Run: func(stop context.Context) error {
-			if flush(stop) != nil {
-				slog.Warn("telemetry flush failed")
-			}
-			return nil
-		}}
-		err = errors.Join(err, server.Shutdown(c.ShutdownTimeout, drain, closeClient, closeDB, export))
+		err = errors.Join(err, server.Shutdown(c.ShutdownTimeout, drain, closeClient, closeDB, observe.FlushStep(flush)))
 	}()
 	pool, err := pg.Open(startup, c.db.DatabaseURL, c.db.MaxConns)
 	if err != nil {
 		return errors.New("database startup failed")
 	}
-	closeDB = server.Step{Name: "database", Run: func(context.Context) error {
-		pool.Close()
-		return nil
-	}}
+	closeDB = pg.CloseStep(pool)
 	if c.collector != "" {
 		pgmetrics.Record(pool)
 	}

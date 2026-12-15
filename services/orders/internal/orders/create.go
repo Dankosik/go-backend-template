@@ -2,6 +2,8 @@ package orders
 
 import (
 	"context"
+	"errors"
+	"log/slog"
 	"regexp"
 )
 
@@ -32,10 +34,15 @@ func (s *Service) Create(ctx context.Context, key RequestKey, input CreateInput)
 	}
 	stored, found, err := s.repo.Find(ctx, key)
 	if err != nil {
+		slog.WarnContext(ctx, "draft lookup failed")
 		return Draft{}, err
 	}
 	if found {
-		return replay(stored, input)
+		draft, err := replay(stored, input)
+		if err == nil {
+			slog.InfoContext(ctx, "draft replayed")
+		}
+		return draft, err
 	}
 
 	if err := ctx.Err(); err != nil {
@@ -43,6 +50,9 @@ func (s *Service) Create(ctx context.Context, key RequestKey, input CreateInput)
 	}
 	item, err := s.catalog.GetProduct(ctx, input.ProductID)
 	if err != nil {
+		if !errors.Is(err, ErrProductNotFound) {
+			slog.WarnContext(ctx, "catalog lookup failed")
+		}
 		return Draft{}, err
 	}
 	if item.UnitPriceMinor != input.ExpectedPriceMinor || item.Currency != input.Currency {
@@ -54,6 +64,11 @@ func (s *Service) Create(ctx context.Context, key RequestKey, input CreateInput)
 	}
 	stored, err = s.repo.InsertOrLoad(ctx, key, input, item)
 	if err != nil {
+		if errors.Is(err, ErrOutcomeUnknown) {
+			slog.WarnContext(ctx, "draft commit unknown")
+		} else {
+			slog.WarnContext(ctx, "draft write failed")
+		}
 		return Draft{}, err
 	}
 	return replay(stored, input)

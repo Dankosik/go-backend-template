@@ -32,12 +32,15 @@ func TestShutdownWithHeldConnection(t *testing.T) {
 	closed := make(chan struct{})
 	result := make(chan error, 1)
 	go func() {
-		result <- server.Shutdown(100*time.Millisecond, server.Step{Name: "database", Run: func(context.Context) error {
+		step := pg.CloseStep(pool)
+		run := step.Run
+		step.Run = func(ctx context.Context) error {
 			close(started)
-			pool.Close()
+			err := run(ctx)
 			close(closed)
-			return nil
-		}})
+			return err
+		}
+		result <- server.Shutdown(100*time.Millisecond, step)
 	}()
 	select {
 	case <-started:

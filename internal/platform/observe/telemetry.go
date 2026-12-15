@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"example.com/shop/internal/platform/server"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp"
@@ -95,6 +96,15 @@ func Start(ctx context.Context, service, version, endpoint string) (func(context
 		}
 		return nil
 	}, nil
+}
+
+func FlushStep(flush func(context.Context) error) server.Step {
+	return server.Step{Name: "telemetry", Run: func(ctx context.Context) error {
+		if flush(ctx) != nil {
+			slog.Warn("telemetry flush failed")
+		}
+		return nil
+	}}
 }
 
 func outcomeLabel(kv attribute.KeyValue) bool {
