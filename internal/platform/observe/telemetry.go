@@ -4,12 +4,10 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"net/http"
-	"net/url"
-	"strings"
 	"time"
 
 	"example.com/shop/internal/platform/server"
+	"github.com/go-logr/logr"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp"
@@ -23,55 +21,54 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
-const exportTimeout = 2 * time.Second
-
 func Start(ctx context.Context, service, version, endpoint string) (func(context.Context) error, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	var base *url.URL
-	if endpoint != "" {
-		u, err := url.Parse(endpoint)
-		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil || strings.ContainsAny(endpoint, "?#") {
-			return nil, errors.New("telemetry: expected an HTTP(S) collector base URL without credentials, query or fragment")
-		}
-		base = u
+	c, err := loadCollector(endpoint)
+	if err != nil {
+		return nil, err
+	}
+	attrs := []attribute.KeyValue{attribute.String("service.name", service), attribute.String("service.version", version)}
+	if c.instanceID != "" {
+		attrs = append(attrs, attribute.String("service.instance.id", c.instanceID))
 	}
 
 	otel.SetErrorHandler(otel.ErrorHandlerFunc(func(error) { slog.Warn("telemetry SDK operation failed") }))
-	res := resource.NewSchemaless(attribute.String("service.name", service), attribute.String("service.version", version))
+	res := resource.NewSchemaless(attrs...)
 	traceOpts := []sdktrace.TracerProviderOption{sdktrace.WithResource(res), sdktrace.WithRawSpanLimits(sdktrace.SpanLimits{})}
 	metricOpts := []sdkmetric.Option{sdkmetric.WithResource(res)}
-	var processor sdktrace.SpanProcessor
-	if base != nil {
-		client := &http.Client{
-			Timeout:       exportTimeout,
-			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-		}
+	var abortTraces func(context.Context)
+	if c.base != nil {
+		otel.SetLogger(logr.Discard())
 		te, err := otlptracehttp.New(ctx,
-			otlptracehttp.WithEndpointURL(base.JoinPath("v1/traces").String()),
-			otlptracehttp.WithHTTPClient(client),
+			otlptracehttp.WithEndpointURL(c.base.JoinPath("v1/traces").String()),
+			otlptracehttp.WithHTTPClient(c.traces),
 			otlptracehttp.WithRetry(otlptracehttp.RetryConfig{Enabled: false}),
 		)
 		if err != nil {
 			return nil, errors.New("telemetry: cannot initialize trace exporter")
 		}
 		me, err := otlpmetrichttp.New(ctx,
-			otlpmetrichttp.WithEndpointURL(base.JoinPath("v1/metrics").String()),
-			otlpmetrichttp.WithHTTPClient(client),
+			otlpmetrichttp.WithEndpointURL(c.base.JoinPath("v1/metrics").String()),
+			otlpmetrichttp.WithHTTPClient(c.metrics),
 			otlpmetrichttp.WithRetry(otlpmetrichttp.RetryConfig{Enabled: false}),
 		)
 		if err != nil {
 			_ = te.Shutdown(ctx)
 			return nil, errors.New("telemetry: cannot initialize metric exporter")
 		}
-		processor = sdktrace.NewBatchSpanProcessor(summaryExporter{te, res}, sdktrace.WithExportTimeout(exportTimeout))
+		processor := sdktrace.NewBatchSpanProcessor(summaryExporter{te, res}, sdktrace.WithExportTimeout(c.traces.Timeout))
+		abortTraces = func(ctx context.Context) {
+			_ = te.Shutdown(ctx)
+			_ = processor.Shutdown(ctx)
+		}
 		traceOpts = append(traceOpts, sdktrace.WithSpanProcessor(processor))
 
 		view := sdkmetric.NewView(sdkmetric.Instrument{Name: "*"}, sdkmetric.Stream{AttributeFilter: outcomeLabel})
 		metricOpts = append(metricOpts,
 			sdkmetric.WithView(view), sdkmetric.WithExemplarFilter(exemplar.AlwaysOffFilter),
-			sdkmetric.WithReader(sdkmetric.NewPeriodicReader(metricExporter{me, res}, sdkmetric.WithTimeout(exportTimeout))),
+			sdkmetric.WithReader(sdkmetric.NewPeriodicReader(metricExporter{me, res}, sdkmetric.WithTimeout(c.metrics.Timeout))),
 		)
 	}
 	tp := sdktrace.NewTracerProvider(traceOpts...)
@@ -83,11 +80,14 @@ func Start(ctx context.Context, service, version, endpoint string) (func(context
 		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
 		terr := tp.Shutdown(ctx)
-		if terr != nil && processor != nil {
-
-			_ = processor.Shutdown(ctx)
+		if terr != nil && abortTraces != nil {
+			abortTraces(ctx)
 		}
 		merr := mp.Shutdown(ctx)
+		if c.base != nil {
+			c.traces.CloseIdleConnections()
+			c.metrics.CloseIdleConnections()
+		}
 		if err := ctx.Err(); err != nil {
 			return err
 		}
