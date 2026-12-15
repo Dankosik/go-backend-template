@@ -28,7 +28,20 @@ service_targets() {
     fi
 }
 
-image_tag() { printf 'shop-%s:%s\n' "$1" "${2:-local}"; }
+image_tag() { printf '%s-%s:%s\n' "${IMAGE_PREFIX:-shop}" "$1" "${2:-local}"; }
+
+image_id() {
+    docker image inspect --format '{{.Id}}' "$(image_tag "$1")"
+}
+
+reset_smoke() {
+    local name
+    service_targets
+    mkdir -p bin/smoke
+    for name in "${services[@]}"; do
+        : >"bin/smoke/$name.image"
+    done
+}
 
 if [[ ${BASH_SOURCE[0]} != "$0" ]]; then return; fi
 

@@ -29,7 +29,7 @@ Use `CHECK_TITLE_UPGRADE=1 just matrix <base>` only for historical binaries wher
 
 ### Verifying the evidence
 
-`just evidence` checks each local image's `org.opencontainers.image.revision` label against the clean checkout's SHA. Rebuild images after changing commits or building from a dirty tree. Keep `source-sha`, `source-tree`, the Go version, image IDs and platforms, CycloneDX SBOMs and any migration archives and SHA-256 checksums. Archives come from that commit only for services with migrations.
+`just smoke` clears previous image receipts. The shop stack and [service scenarios](add-service.md#required-image-scenario) record the local image IDs they exercised. `just evidence` requires a matching receipt and checks each image's `org.opencontainers.image.revision` label against the clean checkout's SHA. Rebuild and repeat smoke after changing commits or building from a dirty tree. Keep `source-sha`, `source-tree`, the Go version, image IDs and platforms, CycloneDX SBOMs and any migration archives and SHA-256 checksums. Archives come from that commit only for services with migrations.
 
 `just pr` adds `base-sha`. CI adds the PR branch's `head-sha` and `run-attempt`. Match these to the event and run attempt. The `source-sha` identifies the tested merge commit. Save build, scan and test logs too. Local labels and image IDs cannot authenticate build provenance. CI neither publishes nor deploys images.
 

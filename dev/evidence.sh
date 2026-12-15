@@ -17,8 +17,11 @@ if [[ -n $(git ls-files --others --exclude-standard) ]]; then
 fi
 go version >"$dest/toolchain"
 for name in "${services[@]}"; do
-    tag=$(image_tag "$name")
-    image=$(docker image inspect --format '{{.Id}}' "$tag")
+    image=$(image_id "$name")
+    if [[ ! -s bin/smoke/$name.image || $(<"bin/smoke/$name.image") != "$image" ]]; then
+        echo "Run just smoke on the current $name image before collecting evidence." >&2
+        exit 1
+    fi
     if [[ $(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image") != "$source_sha" ]]; then
         echo "Rebuild $name with just image from the current clean checkout." >&2
         exit 1

@@ -123,6 +123,11 @@ private_marker="private-$project"
 export SMOKE_RESOURCE_ATTRIBUTES="smoke.marker=$private_marker"
 export ORDERS_TEST_SHUTDOWN_TIMEOUT=8s
 start_pair
+for svc in catalog orders; do
+    expected=${CATALOG_IMAGE:?}
+    if [[ $svc == orders ]]; then expected=${ORDERS_IMAGE:?}; fi
+    [[ $(docker inspect --format '{{.Image}}' "$(compose ps -q "$svc")") == "$expected" ]]
+done
 export EXPECT_TITLE="Tea 100 g"
 go test -count=1 -tags integration -v ./tests/contract
 orders_sql() {
@@ -272,3 +277,6 @@ if grep -Fq "$private_marker" "$scratch/collector.log" "$scratch/services.log"; 
 fi
 echo "Collector received three spans for $live_trace, duration histograms and both services' pool metrics."
 echo "Replay, outage recovery and SIGTERM verified."
+mkdir -p bin/smoke
+printf '%s\n' "$CATALOG_IMAGE" >bin/smoke/catalog.image
+printf '%s\n' "$ORDERS_IMAGE" >bin/smoke/orders.image
