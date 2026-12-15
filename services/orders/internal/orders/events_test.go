@@ -5,11 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"log/slog"
 	"slices"
 	"testing"
 
+	"example.com/shop/internal/platform/logtest"
 	"example.com/shop/services/orders/internal/orders"
 )
 
@@ -54,10 +54,7 @@ func TestCreateEvents(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			events := &createEvents{Handler: slog.NewJSONHandler(io.Discard, nil), t: t}
-			defer log.SetFlags(log.Flags())
-			defer log.SetOutput(log.Writer())
-			defer slog.SetDefault(slog.Default())
-			slog.SetDefault(slog.New(events))
+			logtest.SetDefault(t, slog.New(events))
 			p := ports{
 				find: func(context.Context, orders.RequestKey) (orders.StoredDraft, bool, error) {
 					return tc.record, tc.found, tc.findErr

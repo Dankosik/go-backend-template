@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"example.com/shop/internal/platform/server"
 	"example.com/shop/services/orders/internal/orders"
 )
 
@@ -37,49 +38,59 @@ func New(svc Creator, authorize AuthorizeCreateOrReplay, timeout time.Duration) 
 
 		release, err := boundRead(ctx, w, r.Body)
 		if err != nil {
+			server.SkipHTTP1BodyDrain(w, r)
 			problem(ctx, w, 500, "internal_error", internalErrorDetail)
 			return
 		}
 		defer release()
 		if r.URL.EscapedPath() != "/orders" {
+			server.SkipHTTP1BodyDrain(w, r)
 			problem(ctx, w, 404, "not_found", "No such route.")
 			return
 		}
 		if r.Method != http.MethodPost {
 			w.Header().Set("Allow", http.MethodPost)
+			server.SkipHTTP1BodyDrain(w, r)
 			problem(ctx, w, 405, "method_not_allowed", "Use POST for this route.")
 			return
 		}
 		r.Pattern = "POST /orders"
 
 		if err := ctx.Err(); err != nil {
+			server.SkipHTTP1BodyDrain(w, r)
 			serviceError(ctx, w, err)
 			return
 		}
 		buyerID, err := authorize(r.WithContext(ctx))
 		if ctxErr := ctx.Err(); ctxErr != nil {
+			server.SkipHTTP1BodyDrain(w, r)
 			serviceError(ctx, w, ctxErr)
 			return
 		}
 		if errors.Is(err, ErrAccessDenied) {
+			server.SkipHTTP1BodyDrain(w, r)
 			problem(ctx, w, 403, "forbidden", "You cannot create or replay this order.")
 			return
 		}
 		if err != nil || !orders.ValidRequestToken(buyerID) {
+			server.SkipHTTP1BodyDrain(w, r)
 			problem(ctx, w, 503, "authorization_unavailable", "Order access could not be verified.")
 			return
 		}
 
 		keys := r.Header.Values("Idempotency-Key")
 		if len(keys) != 1 || !orders.ValidRequestToken(keys[0]) {
+			server.SkipHTTP1BodyDrain(w, r)
 			invalidRequest(ctx, w)
 			return
 		}
 		if !jsonContent(r.Header) {
+			server.SkipHTTP1BodyDrain(w, r)
 			problem(ctx, w, 415, "unsupported_media_type", "Send uncompressed UTF-8 application/json.")
 			return
 		}
 		if r.ContentLength > bodyLimit {
+			server.SkipHTTP1BodyDrain(w, r)
 			bodyTooLarge(ctx, w)
 			return
 		}

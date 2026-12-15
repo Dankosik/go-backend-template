@@ -7,7 +7,6 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
-	"log"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -17,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"example.com/shop/internal/platform/logtest"
 	"example.com/shop/internal/platform/observe"
 )
 
@@ -122,10 +122,7 @@ func TestInvalidCollectorSettings(t *testing.T) {
 func requireRejectedCollector(t *testing.T, endpoint string) {
 	t.Helper()
 	var out bytes.Buffer
-	defer log.SetOutput(log.Writer())
-	defer log.SetFlags(log.Flags())
-	defer slog.SetDefault(slog.Default())
-	slog.SetDefault(slog.New(slog.NewTextHandler(&out, nil)))
+	logtest.SetDefault(t, slog.New(slog.NewTextHandler(&out, nil)))
 	stop, err := observe.Start(t.Context(), "orders", "v1", endpoint)
 	if stop != nil {
 		_ = stop(t.Context())

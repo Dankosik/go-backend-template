@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"example.com/shop/internal/platform/server"
 	"example.com/shop/services/orders/internal/orders"
 )
 
@@ -25,6 +26,7 @@ func GuardError(w http.ResponseWriter, r *http.Request, status int) {
 		problem(r.Context(), w, status, "overloaded", "The service is busy. Retry later.")
 		return
 	}
+	server.SkipHTTP1BodyDrain(w, r)
 	writeProblem(w, http.StatusInternalServerError, "internal_error", internalErrorDetail)
 }
 

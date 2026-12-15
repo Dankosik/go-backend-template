@@ -63,6 +63,7 @@ Activate mise in your shell or prefix the commands with `mise exec --`.
 | Test or compile a single service | `just test orders` or `just build orders` |
 | Format code or regenerate RPC types | `just fmt` or `just generate` |
 | Check RPC compatibility and generated files | `just contracts <base-sha>` |
+| Review new Goose migrations with [advisory Squawk checks](docs/release.md#review-new-migrations) | `just lint-migrations <base-sha>` |
 | Run database tests with the race detector | `just integration` |
 | Build local service images | `just image catalog` or `just images` |
 | Run real mTLS, failure, replay, telemetry and shutdown checks | `just smoke` after `just images` |

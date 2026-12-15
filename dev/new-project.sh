@@ -24,13 +24,13 @@ cp docs/{runtime,lint}.md "$tmp/docs/"
 cp dev/starter/{README.md,justfile} "$tmp/"
 cp dev/{common.just,service.sh,boundaries.sh,golangci.review.yml,new-service.sh,smoke.sh,evidence.sh} "$tmp/dev/"
 cp dev/http/{main.go.tmpl,run.go.tmpl,validate_test.go.tmpl,README.md,smoke.sh} "$tmp/dev/http/"
-mkdir "$tmp/internal/platform/logging"
+mkdir "$tmp/internal/platform/"{logging,logtest}
 cp .github/workflows/ci.yml "$tmp/.github/workflows/"
 yq 'del(.updates[] | select(.package-ecosystem == "docker-compose"))' .github/dependabot.yml >"$tmp/.github/dependabot.yml"
 source_module=$(go list -m -f '{{.Path}}')
 yq '.linters.settings.depguard.rules.business.files |= map(select(contains("/domain/") or startswith("!"))) |
     del(.linters.exclusions.rules[] | select(.path == "^tests/contract/catalog_test\\.go$"))' .golangci.yml >"$tmp/.golangci.yml"
-for file in internal/platform/{logging/{logger,logger_test},server/{config,config_test,listeners,listeners_test,drain_test,guard,guard_test}}.go; do
+for file in internal/platform/{logging/{logger,logger_test},logtest/default,server/{config,config_test,listeners,listeners_test,drain_test,guard,guard_test,skip_drain_test}}.go; do
     sed "s|\"$source_module/|\"$module/|g" "$file" >"$tmp/$file"
 done
 printf '%s\n' "$revision" >"$tmp/TEMPLATE_REVISION"
