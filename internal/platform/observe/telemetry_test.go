@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"log"
 	"log/slog"
 	"net"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"example.com/shop/internal/platform/logging"
 	"example.com/shop/internal/platform/observe"
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
@@ -32,6 +34,8 @@ import (
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/protobuf/proto"
 )
+
+const canary = "synthetic-private-value"
 
 func TestRejectedStartup(t *testing.T) {
 	for _, endpoint := range []string{"localhost:4318", "ftp://localhost", "http://", "http://u:" + canary + "@localhost", "https://localhost/?token=" + canary, "https://localhost/#" + canary} {
@@ -81,6 +85,7 @@ func TestExportDisabled(t *testing.T) {
 }
 
 func TestTransportTelemetry(t *testing.T) {
+	t.Setenv("OTEL_RESOURCE_ATTRIBUTES", "untrusted.marker="+canary)
 	// Inspect the same OTLP payloads that the collector's debug exporter sees.
 	traces, metrics := make(chan []byte, 4), make(chan []byte, 4)
 	receiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -171,6 +176,13 @@ func TestTransportTelemetry(t *testing.T) {
 	}
 	byParent := map[string]*tracepb.Span{}
 	for _, rs := range ts.ResourceSpans {
+		fields := map[string]string{}
+		for _, a := range rs.Resource.Attributes {
+			fields[a.Key] = a.Value.GetStringValue()
+		}
+		if len(fields) != 2 || fields["service.name"] != "shop-test" || fields["service.version"] != "test-version" {
+			t.Fatal("unexpected trace resource identity")
+		}
 		for _, ss := range rs.ScopeSpans {
 			for _, s := range ss.Spans {
 				if hex.EncodeToString(s.TraceId) != "00112233445566778899aabbccddeeff" {
@@ -205,7 +217,7 @@ func TestTransportTelemetry(t *testing.T) {
 		for _, a := range rm.Resource.Attributes {
 			fields[a.Key] = a.Value.GetStringValue()
 		}
-		if fields["service.name"] != "shop-test" || fields["service.version"] != "test-version" {
+		if len(fields) != 2 || fields["service.name"] != "shop-test" || fields["service.version"] != "test-version" {
 			t.Fatal("missing metric resource identity")
 		}
 		for _, sm := range rm.ScopeMetrics {
@@ -290,7 +302,9 @@ func TestCollectorFailureRedactsDiagnostics(t *testing.T) {
 	defer receiver.Close()
 	var out bytes.Buffer
 	previous := slog.Default()
-	slog.SetDefault(observe.Logger(&out, "test", "v1", slog.LevelInfo))
+	defer log.SetOutput(log.Writer())
+	defer log.SetFlags(log.Flags())
+	slog.SetDefault(logging.Logger(&out, "test", "v1", slog.LevelInfo))
 	defer slog.SetDefault(previous)
 	stop, err := observe.Start(t.Context(), "test", "v1", receiver.URL)
 	if err != nil {

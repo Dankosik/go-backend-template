@@ -7,8 +7,10 @@ import (
 	"os"
 
 	catalogv1 "example.com/shop/internal/gen/go/shop/catalog/v1"
+	"example.com/shop/internal/platform/logging"
 	"example.com/shop/internal/platform/observe"
 	"example.com/shop/internal/platform/pg"
+	"example.com/shop/internal/platform/pgmetrics"
 	"example.com/shop/internal/platform/server"
 	"example.com/shop/services/orders/internal/catalogclient"
 	"example.com/shop/services/orders/internal/httpapi"
@@ -24,13 +26,13 @@ import (
 // Errors contain only safe diagnostics. The caller must exit on failure.
 func Run(ctx context.Context) (err error) {
 	c, err := loadConfig()
-	slog.SetDefault(observe.Logger(os.Stdout, "orders", c.Version, c.Level))
+	slog.SetDefault(logging.Logger(os.Stdout, "orders", c.Version, c.Level))
 	if err != nil {
 		return err
 	}
 	startup, cancel := context.WithTimeout(ctx, c.StartupTimeout)
 	defer cancel()
-	flush, err := observe.Start(startup, "orders", c.Version, c.Collector)
+	flush, err := observe.Start(startup, "orders", c.Version, c.collector)
 	if err != nil {
 		return errors.New("telemetry initialization failed")
 	}
@@ -41,13 +43,21 @@ func Run(ctx context.Context) (err error) {
 		err = errors.Join(err, server.Shutdown(c.ShutdownTimeout, func(shutdown context.Context) error {
 			var drainErr error
 			if listeners != nil {
+				slog.Info("draining requests")
 				drainErr = listeners.Drain(shutdown)
 			}
-			if conn != nil && conn.Close() != nil {
-				slog.Warn("catalog client close failed")
+			if conn != nil {
+				slog.Info("closing catalog client")
+				if conn.Close() != nil {
+					slog.Warn("catalog client close failed")
+				}
 			}
 			if pool != nil {
+				slog.Info("closing database pool")
 				pool.Close()
+			}
+			if listeners != nil {
+				slog.Info("flushing telemetry")
 			}
 			if flush(shutdown) != nil {
 				slog.Warn("telemetry flush failed")
@@ -55,9 +65,12 @@ func Run(ctx context.Context) (err error) {
 			return drainErr
 		}))
 	}()
-	pool, err = pg.Open(startup, c.DatabaseURL, c.MaxConns)
+	pool, err = pg.Open(startup, c.db.DatabaseURL, c.db.MaxConns)
 	if err != nil {
 		return errors.New("database startup failed")
+	}
+	if c.collector != "" {
+		pgmetrics.Record(pool)
 	}
 
 	// The lazy client keeps durable replays available during Catalog outages.

@@ -33,7 +33,7 @@ type Listeners struct {
 // once on success, then Drain to join both serving goroutines.
 func Listen(startup context.Context, addr, adminAddr string, public Transport, check func(context.Context) error) (*Listeners, error) {
 	if err := check(startup); err != nil {
-		return nil, errors.New("database schema check failed")
+		return nil, errors.New("service readiness check failed")
 	}
 	var lc net.ListenConfig
 	api, err := lc.Listen(startup, "tcp", addr)

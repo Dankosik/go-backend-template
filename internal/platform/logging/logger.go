@@ -1,5 +1,6 @@
-// Package observe configures the process logger and OpenTelemetry providers.
-package observe
+// Package logging provides structured logs and trace correlation without the
+// OpenTelemetry SDK, exporters, database driver or service-specific configuration.
+package logging
 
 import (
 	"context"

@@ -16,17 +16,14 @@ import (
 	"time"
 )
 
-// Settings covers only values used by both processes. Deployment metadata
-// (including Version) is trusted. Never log the entire struct.
+// Settings covers the process profile, logging and listener lifecycle.
+// Deployment metadata (including Version) is trusted.
 type Settings struct {
 	Local                           bool
 	Version                         string
 	Level                           slog.Level
 	AdminAddr                       string
 	StartupTimeout, ShutdownTimeout time.Duration
-	DatabaseURL                     string
-	MaxConns                        int32
-	Collector                       string
 }
 
 // Load reads process-wide settings. Service-specific addresses, credentials
@@ -41,15 +38,6 @@ func Load(defaultAdmin string) (Settings, error) {
 	default:
 		return s, errors.New("APP_ENV must be local or production")
 	}
-	s.DatabaseURL = os.Getenv("DATABASE_URL")
-	if strings.TrimSpace(s.DatabaseURL) == "" {
-		return s, errors.New("DATABASE_URL is required")
-	}
-	n, err := strconv.ParseInt(cmp.Or(os.Getenv("DB_MAX_CONNS"), "10"), 10, 32)
-	if err != nil || n < 1 || n > 1024 {
-		return s, errors.New("DB_MAX_CONNS must be between 1 and 1024")
-	}
-	s.MaxConns = int32(n)
 	switch strings.ToLower(os.Getenv("LOG_LEVEL")) {
 	case "debug":
 		s.Level = slog.LevelDebug
@@ -62,10 +50,7 @@ func Load(defaultAdmin string) (Settings, error) {
 	default:
 		return s, errors.New("invalid LOG_LEVEL")
 	}
-	s.Collector = os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT")
-	if !s.Local && s.Collector != "" && !strings.HasPrefix(s.Collector, "https://") {
-		return s, errors.New("production OTLP requires HTTPS")
-	}
+	var err error
 	if s.AdminAddr, err = Address("ADMIN_ADDR", defaultAdmin); err != nil {
 		return s, err
 	}
@@ -74,6 +59,16 @@ func Load(defaultAdmin string) (Settings, error) {
 	}
 	s.ShutdownTimeout, err = Timeout("SHUTDOWN_TIMEOUT", 10*time.Second)
 	return s, err
+}
+
+// CollectorEndpoint reads the optional OTLP endpoint and enforces HTTPS
+// outside local development. The exporter validates the full base URL.
+func CollectorEndpoint(local bool) (string, error) {
+	endpoint := os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT")
+	if !local && endpoint != "" && !strings.HasPrefix(endpoint, "https://") {
+		return "", errors.New("production OTLP requires HTTPS")
+	}
+	return endpoint, nil
 }
 
 // Timeout reads a positive duration up to five minutes.

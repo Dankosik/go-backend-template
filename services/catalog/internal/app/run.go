@@ -8,8 +8,10 @@ import (
 	"time"
 
 	catalogv1 "example.com/shop/internal/gen/go/shop/catalog/v1"
+	"example.com/shop/internal/platform/logging"
 	"example.com/shop/internal/platform/observe"
 	"example.com/shop/internal/platform/pg"
+	"example.com/shop/internal/platform/pgmetrics"
 	"example.com/shop/internal/platform/server"
 	"example.com/shop/services/catalog/internal/catalog"
 	"example.com/shop/services/catalog/internal/grpcserver"
@@ -23,13 +25,13 @@ import (
 // Errors contain only safe diagnostics. The caller must exit on failure.
 func Run(ctx context.Context) (err error) {
 	c, err := loadConfig()
-	slog.SetDefault(observe.Logger(os.Stdout, "catalog", c.Version, c.Level))
+	slog.SetDefault(logging.Logger(os.Stdout, "catalog", c.Version, c.Level))
 	if err != nil {
 		return err
 	}
 	startup, cancel := context.WithTimeout(ctx, c.StartupTimeout)
 	defer cancel()
-	flush, err := observe.Start(startup, "catalog", c.Version, c.Collector)
+	flush, err := observe.Start(startup, "catalog", c.Version, c.collector)
 	if err != nil {
 		return errors.New("telemetry initialization failed")
 	}
@@ -39,10 +41,15 @@ func Run(ctx context.Context) (err error) {
 		err = errors.Join(err, server.Shutdown(c.ShutdownTimeout, func(shutdown context.Context) error {
 			var drainErr error
 			if listeners != nil {
+				slog.Info("draining requests")
 				drainErr = listeners.Drain(shutdown)
 			}
 			if pool != nil {
+				slog.Info("closing database pool")
 				pool.Close()
+			}
+			if listeners != nil {
+				slog.Info("flushing telemetry")
 			}
 			if flush(shutdown) != nil {
 				slog.Warn("telemetry flush failed")
@@ -54,9 +61,12 @@ func Run(ctx context.Context) (err error) {
 	if c.Local {
 		open = pg.Open
 	}
-	pool, err = open(startup, c.DatabaseURL, c.MaxConns)
+	pool, err = open(startup, c.db.DatabaseURL, c.db.MaxConns)
 	if err != nil {
 		return errors.New("database startup failed")
+	}
+	if c.collector != "" {
+		pgmetrics.Record(pool)
 	}
 	opts := []grpc.ServerOption{
 		grpc.MaxRecvMsgSize(64 << 10), grpc.MaxSendMsgSize(64 << 10),

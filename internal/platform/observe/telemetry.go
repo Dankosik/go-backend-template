@@ -1,3 +1,4 @@
+// Package observe configures OpenTelemetry providers for instrumented services.
 package observe
 
 import (
@@ -16,6 +17,7 @@ import (
 	"go.opentelemetry.io/otel/propagation"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/exemplar"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/trace"
@@ -68,14 +70,14 @@ func Start(ctx context.Context, service, version, endpoint string) (func(context
 			_ = te.Shutdown(ctx)
 			return nil, errors.New("telemetry: cannot initialize metric exporter")
 		}
-		processor = sdktrace.NewBatchSpanProcessor(summaryExporter{te}, sdktrace.WithExportTimeout(exportTimeout))
+		processor = sdktrace.NewBatchSpanProcessor(summaryExporter{te, res}, sdktrace.WithExportTimeout(exportTimeout))
 		traceOpts = append(traceOpts, sdktrace.WithSpanProcessor(processor))
 		// HTTP and RPC duration histograms supply counts and latency by outcome.
 		// Exemplars can retain even attributes dropped by a view.
 		view := sdkmetric.NewView(sdkmetric.Instrument{Name: "*"}, sdkmetric.Stream{AttributeFilter: outcomeLabel})
 		metricOpts = append(metricOpts,
 			sdkmetric.WithView(view), sdkmetric.WithExemplarFilter(exemplar.AlwaysOffFilter),
-			sdkmetric.WithReader(sdkmetric.NewPeriodicReader(me, sdkmetric.WithTimeout(exportTimeout))),
+			sdkmetric.WithReader(sdkmetric.NewPeriodicReader(metricExporter{me, res}, sdkmetric.WithTimeout(exportTimeout))),
 		)
 	}
 	tp := sdktrace.NewTracerProvider(traceOpts...)
@@ -119,20 +121,41 @@ func outcomeLabel(kv attribute.KeyValue) bool {
 	return false
 }
 
+// Both SDK providers merge OTEL_RESOURCE_ATTRIBUTES into WithResource.
+// Only export the explicit service identity, without mutating SDK-owned data.
+type metricExporter struct {
+	sdkmetric.Exporter
+	identity *resource.Resource
+}
+
+func (e metricExporter) Export(ctx context.Context, data *metricdata.ResourceMetrics) error {
+	out := *data
+	out.Resource = e.identity
+	return e.Exporter.Export(ctx, &out)
+}
+
 // Transport instrumentation can put raw URLs, unknown methods and error text
 // into spans. Export topology, timing and outcome, not arbitrary request data.
 // RawSpanLimits above disables attributes, links and events at collection.
-type summaryExporter struct{ sdktrace.SpanExporter }
+type summaryExporter struct {
+	sdktrace.SpanExporter
+	identity *resource.Resource
+}
 
 func (e summaryExporter) ExportSpans(ctx context.Context, spans []sdktrace.ReadOnlySpan) error {
 	summaries := make([]sdktrace.ReadOnlySpan, len(spans))
 	for i, s := range spans {
-		summaries[i] = spanSummary{s}
+		summaries[i] = spanSummary{s, e.identity}
 	}
 	return e.SpanExporter.ExportSpans(ctx, summaries)
 }
 
-type spanSummary struct{ sdktrace.ReadOnlySpan }
+type spanSummary struct {
+	sdktrace.ReadOnlySpan
+	identity *resource.Resource
+}
+
+func (s spanSummary) Resource() *resource.Resource { return s.identity }
 
 func (s spanSummary) Name() string { return s.SpanKind().String() }
 func (s spanSummary) Status() sdktrace.Status {

@@ -6,6 +6,7 @@ import (
 	"net"
 	"time"
 
+	"example.com/shop/internal/platform/pg"
 	"example.com/shop/internal/platform/server"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
@@ -13,6 +14,8 @@ import (
 
 type config struct {
 	server.Settings
+	db                             pg.Settings
+	collector                      string
 	addr, target                   string
 	requestTimeout, catalogTimeout time.Duration
 	transport                      credentials.TransportCredentials
@@ -22,6 +25,12 @@ func loadConfig() (config, error) {
 	var c config
 	var err error
 	if c.Settings, err = server.Load("127.0.0.1:8082"); err != nil {
+		return c, err
+	}
+	if c.db, err = pg.LoadSettings(); err != nil {
+		return c, err
+	}
+	if c.collector, err = server.CollectorEndpoint(c.Local); err != nil {
 		return c, err
 	}
 	if !c.Local {
