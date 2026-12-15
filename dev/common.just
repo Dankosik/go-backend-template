@@ -17,17 +17,17 @@ _tools:
 add-service name:
     @bash dev/new-service.sh "$1"
 
-run name:
-    @bash dev/service.sh run "$1"
+run name command="":
+    @bash dev/service.sh run "$1" "$2"
 
 test name:
     @bash dev/service.sh test "$1"
 
-build name:
-    @bash dev/service.sh build "$1"
+build name command="":
+    @bash dev/service.sh build "$1" "$2"
 
-image name:
-    @bash dev/service.sh image "$1"
+image name command="":
+    @bash dev/service.sh image "$1" "$2"
 
 images:
     @bash dev/service.sh images

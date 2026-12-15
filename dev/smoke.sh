@@ -5,6 +5,7 @@ service_targets
 
 check_image() (
     local name=$1 script="services/$1/smoke.sh"
+    if [[ $name == *.* ]]; then script="services/${name%%.*}/cmd/${name#*.}/smoke.sh"; fi
     [[ -s $script ]] || fail "Missing image scenario: $script"
     shellcheck "$script"
     local image container
@@ -21,7 +22,7 @@ check_image() (
     printf '%s\n' "$image" >"bin/smoke/$name.image"
 )
 
-for name in "${services[@]}"; do
+for name in "${targets[@]}"; do
     if [[ -s bin/smoke/$name.image ]]; then
         [[ $(<"bin/smoke/$name.image") == "$(image_id "$name")" ]] || fail "Image changed during smoke: $name"
     else

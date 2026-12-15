@@ -13,26 +13,36 @@ require_service_name() {
 }
 
 service_targets() {
-    local LC_ALL=C dir name actual expected
+    local LC_ALL=C dir name path binary target actual expected dotglob=0
     local commands=()
-    services=()
+    targets=()
+    shopt -q dotglob && dotglob=1
     shopt -s dotglob
     for dir in services/*; do
         [[ -d $dir ]] || continue
         name=${dir##*/}
         require_service_name "$name"
-        commands+=("$PWD/$dir/cmd/$name")
-        if [[ $# == 0 || $1 == "$name" ]]; then
-            services+=("$name")
-        fi
+        [[ -d $dir/cmd/$name ]] || fail "Missing primary command: $dir/cmd/$name"
+        for path in "$dir"/cmd/*; do
+            [[ -d $path ]] || continue
+            binary=${path##*/}
+            require_service_name "$binary"
+            commands+=("$PWD/$path")
+            target=$name
+            if [[ $name != "$binary" ]]; then target="$name.$binary"; fi
+            if [[ $# == 0 || ( $1 == "$name" && ${2:-$1} == "$binary" ) ]]; then
+                targets+=("$target")
+            fi
+        done
     done
+    (( dotglob )) || shopt -u dotglob
     (( ${#commands[@]} )) || fail "No services found under services/."
-    (( ${#services[@]} )) || fail "Unknown service: $1"
+    (( ${#targets[@]} )) || fail "Unknown service or command: $*"
     expected=$(printf '%s\n' "${commands[@]}" | sort)
     actual=$(go list -mod=readonly \
         -f '{{if and (eq .Name "main") (or .GoFiles .CgoFiles)}}{{.Dir}}{{end}}' ./... | sort)
     if [[ $actual != "$expected" ]]; then
-        printf 'Expected one command per service in services/<name>/cmd/<name>.\nExpected:\n%s\nFound:\n%s\n' "$expected" "$actual" >&2
+        printf 'Expected commands under services/<owner>/cmd/<binary>.\nExpected:\n%s\nFound:\n%s\n' "$expected" "$actual" >&2
         exit 2
     fi
 }
@@ -47,7 +57,7 @@ reset_smoke() {
     local name
     service_targets
     mkdir -p bin/smoke
-    for name in "${services[@]}"; do
+    for name in "${targets[@]}"; do
         : >"bin/smoke/$name.image"
     done
 }
@@ -56,7 +66,7 @@ if [[ ${BASH_SOURCE[0]} != "$0" ]]; then return; fi
 
 build_service() {
     mkdir -p bin
-    go build -mod=readonly -trimpath -o "bin/$1" "./services/$1/cmd/$1"
+    go build -mod=readonly -trimpath -o "bin/$1" "./services/${1%%.*}/cmd/${1#*.}"
 }
 
 case $1 in
@@ -65,12 +75,13 @@ case $1 in
     run|migrate)
         [[ ${APP_ENV-local} == local ]] || fail "Local recipes require APP_ENV=local or unset."
         export APP_ENV=local
-        service_targets "$2" ;;
-    build|image|test) service_targets "$2" ;;
+        service_targets "$2" "${3:-$2}" ;;
+    build|image|test) service_targets "$2" "${3:-$2}" ;;
     *) exit 2 ;;
 esac
 
-for name in "${services[@]}"; do
+for target in "${targets[@]}"; do
+    name=${target%%.*}
     case $1 in
         image|images)
             revision=uncommitted
@@ -79,12 +90,13 @@ for name in "${services[@]}"; do
                 if [[ -z $changes ]]; then revision=$sha; fi
             fi
             docker buildx build --load --file build/Dockerfile --build-arg "SERVICE=$name" \
-                --label "org.opencontainers.image.revision=$revision" --tag "$(image_tag "$name")" . ;;
+                --build-arg "CMD=${target#*.}" --label "org.opencontainers.image.revision=$revision" \
+                --tag "$(image_tag "$target")" . ;;
         scan)
             trivy image --scanners vuln --severity HIGH,CRITICAL --exit-code 1 \
-                --image-src docker "$(image_tag "$name")" ;;
+                --image-src docker "$(image_tag "$target")" ;;
         test) go test -count=1 "./services/$name/..." ;;
-        build) build_service "$name" ;;
+        build) build_service "$target" ;;
         run|migrate)
             migrations="services/$name/migrations"
             if [[ -d $migrations ]]; then
@@ -99,7 +111,7 @@ for name in "${services[@]}"; do
             elif [[ $1 == migrate ]]; then
                 fail "No migrations for $name."
             fi
-            build_service "$name"
-            exec "./bin/$name" ;;
+            build_service "$target"
+            exec "./bin/$target" ;;
     esac
 done
