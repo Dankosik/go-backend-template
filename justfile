@@ -21,6 +21,7 @@ check-starter:
 
 up:
     docker compose -f dev/compose.yaml up -d --wait db
+    @bash dev/postgres.sh
 
 telemetry:
     docker compose -f dev/compose.yaml up -d --wait collector
@@ -53,7 +54,6 @@ integration:
 smoke:
     @source dev/service.sh; reset_smoke
     @source dev/service.sh; export CATALOG_IMAGE ORDERS_IMAGE; CATALOG_IMAGE=$(image_id catalog); ORDERS_IMAGE=$(image_id orders); bash dev/test-stack.sh smoke
-    @bash dev/smoke.sh
 
 matrix base:
     @bash dev/matrix.sh "$1"

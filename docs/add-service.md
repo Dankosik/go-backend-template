@@ -5,9 +5,17 @@ Identify the owner, operation, data source and rollback unit. If only load diffe
 Run `just add-service profiles` for a working HTTP example with an image scenario. Use a lowercase name starting with a letter, followed by letters, digits or hyphens and ending in a letter or digit. Existing directories are never overwritten. Change the handler, README and smoke requests together. Override `ADMIN_ADDR` and `HTTP_ADDR` when running several services locally. The following steps also apply to services written from scratch.
 
 1. Follow the naming rules above. Go discovery skips `vendor` and `testdata`. The output directories reserve `smoke` and `evidence`. Create a `main` package in `services/<name>/cmd/<name>`. Keep signal handling, the call to `app.Run` and a nonzero exit on failure in `main`. Wire [shared packages](architecture.md) and adapters in `services/<name>/internal/app`.
-2. Define input, result, errors and a deadline. Test business rules in their package and network contracts over the actual transport. Skip PostgreSQL entirely for a stateless service. For persistent storage, provision a separate database, application and migration roles, and `services/<name>/migrations`. Extend local provisioning and test the migrations.
+2. Define input, result, errors and a deadline. Test business rules in their package and network contracts over the actual transport. Skip PostgreSQL entirely for a stateless service. For a database, follow the [PostgreSQL checks](#postgresql-checks).
 3. Document ownership, settings, trust boundaries, startup, readiness, shutdown, dependency failures and rollback in the service README. Add paths to [CODEOWNERS](../.github/CODEOWNERS). The depguard `business` rule in [.golangci.yml](../.golangci.yml) covers `internal/domain` and its subpackages in every service. For another business path, register both direct and nested file patterns. Coordinate protocol changes with consumers.
 4. Run `just check`, `just test <name>`, `just build <name>`, `just run <name>` and `just image <name>`. Add an image scenario and run `just images` and `just smoke`. Extend mixed-version tests for any new service relationships.
+
+## PostgreSQL checks
+
+In the full template, add Goose SQL files in `services/<name>/migrations`. Use names up to 54 characters for the role suffix and avoid `postgres`, `template0` and `template1`. Run `just up` again to provision the database and roles on a local volume, then `just migrate <name>`. Only the local Compose database uses predictable credentials. Production provisioning stays with the operator.
+
+Every additional database owner supplies `services/<name>/verify.sql`. Run representative queries as the application role, for example `SELECT id FROM public.invoices LIMIT 0` and `EXPLAIN INSERT INTO public.invoices (id) VALUES (1)`. Use read-only checks on synthetic data. Missing checks or SQL errors fail the run. The two examples already have Go permission suites. Tests can use `DB_PORT` on loopback. Grant only the required operations to `<name>_app` and keep DDL with `<name>_migrator`.
+
+Integration applies each migration set twice. The matrix starts with the base migrations where present and repeats the application checks after upgrading. Add service-specific old rows and recovery assertions for data transformations. In image scenarios use `--network "$SMOKE_NETWORK"` and host `db:5432` to use the disposable migrated database. The standalone HTTP project has no Compose stack.
 
 ## Required image scenario
 
