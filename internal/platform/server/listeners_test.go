@@ -14,9 +14,22 @@ import (
 
 const loopback = "127.0.0.1:0"
 
+func getRequest(t *testing.T, ctx context.Context, url string) *http.Request {
+	t.Helper()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return req
+}
+
 func TestHTTPServerBudgets(t *testing.T) {
 	for _, timeout := range []time.Duration{time.Second, 5 * time.Second} {
-		s := NewHTTP(http.NotFoundHandler(), timeout).(*httpTransport)
+		api := NewHTTP(http.NotFoundHandler(), timeout)
+		s, ok := api.(*httpTransport)
+		if !ok {
+			t.Fatalf("NewHTTP returned %T, want *httpTransport", api)
+		}
 		if s.ReadHeaderTimeout != min(timeout, 2*time.Second) || s.ReadTimeout != timeout ||
 			s.WriteTimeout != timeout+time.Second || s.IdleTimeout != 30*time.Second {
 			t.Errorf("unexpected HTTP limits for request timeout %v", timeout)
@@ -117,7 +130,11 @@ func TestReadinessAndGracefulDrain(t *testing.T) {
 			w.WriteHeader(http.StatusRequestTimeout)
 		}
 	}), 3*time.Second)
-	api.(*httpTransport).RegisterOnShutdown(func() { close(drained) })
+	transport, ok := api.(*httpTransport)
+	if !ok {
+		t.Fatalf("NewHTTP returned %T, want *httpTransport", api)
+	}
+	transport.RegisterOnShutdown(func() { close(drained) })
 	l, err := Listen(ctx, loopback, loopback, api, check)
 	if err != nil {
 		t.Fatal(err)
@@ -130,7 +147,7 @@ func TestReadinessAndGracefulDrain(t *testing.T) {
 	defer client.CloseIdleConnections()
 	probe := func(path string, want int) {
 		t.Helper()
-		resp, err := client.Get("http://" + l.admin.Addr().String() + path)
+		resp, err := client.Do(getRequest(t, ctx, "http://"+l.admin.Addr().String()+path))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -145,9 +162,10 @@ func TestReadinessAndGracefulDrain(t *testing.T) {
 	probe("/livez", 200)
 	unavailable.Store(false)
 	probe("/readyz", 200)
+	req := getRequest(t, ctx, "http://"+l.api.Addr().String())
 	response := make(chan int, 1)
 	go func() {
-		resp, err := client.Get("http://" + l.api.Addr().String())
+		resp, err := client.Do(req)
 		if err != nil {
 			response <- 0
 			return
@@ -189,11 +207,12 @@ func TestListenerFailureForcesStuckRequest(t *testing.T) {
 	}
 	result := make(chan error, 1)
 	go func() { result <- l.Serve(ctx) }()
+	req := getRequest(t, ctx, "http://"+l.api.Addr().String())
 	clientDone := make(chan struct{})
 	go func() {
 		defer close(clientDone)
 		client := &http.Client{Timeout: 3 * time.Second}
-		if resp, err := client.Get("http://" + l.api.Addr().String()); err == nil {
+		if resp, err := client.Do(req); err == nil {
 			_ = resp.Body.Close()
 		}
 	}()

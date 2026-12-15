@@ -38,7 +38,8 @@ func TestOrdersRunAdmissionAndReplay(t *testing.T) {
 	service.Start(t, app.Run)
 
 	const body = `{"product_id":"p1","expected_price_minor":1250,"currency":"RUB"}`
-	conn, err := net.DialTimeout("tcp", service.API, time.Second)
+	dialer := net.Dialer{Timeout: time.Second}
+	conn, err := dialer.DialContext(ctx, "tcp", service.API)
 	if err != nil {
 		t.Fatal(err)
 	}
