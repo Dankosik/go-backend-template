@@ -36,21 +36,23 @@ func TestCreateEvents(t *testing.T) {
 	unknown := fmt.Errorf("private-error: %w", orders.ErrOutcomeUnknown)
 	for _, tc := range []struct {
 		name                          string
-		found                         bool
+		found, inserted               bool
 		record                        orders.StoredDraft
 		findErr, catalogErr, writeErr error
 		wantErr                       error
 		want                          []string
+		confirmations                 []bool
 	}{
 		{name: "failed read", found: true, record: match, findErr: failure, wantErr: failure, want: []string{"draft lookup failed"}},
 		{name: "failed catalog", catalogErr: failure, wantErr: failure, want: []string{"catalog lookup failed"}},
 		{name: "unpublished product", catalogErr: orders.ErrProductNotFound, wantErr: orders.ErrProductNotFound},
 		{name: "failed write", writeErr: failure, wantErr: failure, want: []string{"draft write failed"}},
 		{name: "unknown commit", record: match, writeErr: unknown, wantErr: orders.ErrOutcomeUnknown, want: []string{"draft commit unknown"}},
-		{name: "replayed", found: true, record: match, want: []string{"draft replayed"}},
+		{name: "replayed", found: true, record: match, want: []string{"draft replayed"}, confirmations: []bool{false}},
 		{name: "read conflict", found: true, record: conflict, wantErr: orders.ErrIdempotencyConflict},
 		{name: "write conflict", record: conflict, wantErr: orders.ErrIdempotencyConflict},
-		{name: "confirmed write", record: match},
+		{name: "confirmed write", inserted: true, record: match, confirmations: []bool{true}},
+		{name: "lost insert race", record: match, confirmations: []bool{false}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			events := &createEvents{Handler: slog.NewJSONHandler(io.Discard, nil), t: t}
@@ -62,11 +64,18 @@ func TestCreateEvents(t *testing.T) {
 				lookup: func(context.Context, string) (orders.ItemSnapshot, error) {
 					return item, tc.catalogErr
 				},
-				insert: func(context.Context, orders.RequestKey, orders.CreateInput, orders.ItemSnapshot) (orders.StoredDraft, error) {
-					return tc.record, tc.writeErr
+				insert: func(context.Context, orders.RequestKey, orders.CreateInput, orders.ItemSnapshot) (orders.StoredDraft, bool, error) {
+					return tc.record, tc.inserted, tc.writeErr
 				},
 			}
-			got, err := orders.New(p, p).Create(t.Context(), key, in)
+			var confirmations []bool
+			s := orders.NewWithConfirmation(p, p, func(_ context.Context, inserted bool) {
+				confirmations = append(confirmations, inserted)
+			})
+			got, err := s.Create(t.Context(), key, in)
+			if !slices.Equal(confirmations, tc.confirmations) {
+				t.Fatalf("confirmations = %v, want %v", confirmations, tc.confirmations)
+			}
 			want := match.Draft
 			if tc.wantErr != nil {
 				want = orders.Draft{}

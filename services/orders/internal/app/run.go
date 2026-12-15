@@ -47,7 +47,16 @@ func Run(ctx context.Context) (err error) {
 		return errors.New("database startup failed")
 	}
 	closeDB = pg.CloseStep(pool)
+	admission := server.NewAdmission(c.MaxInFlight)
+	var confirmed func(context.Context, bool)
 	if c.collector != "" {
+		if err := observe.RegisterAdmission(admission); err != nil {
+			return errors.New("telemetry initialization failed")
+		}
+		confirmed, err = draftConfirmation()
+		if err != nil {
+			return errors.New("telemetry initialization failed")
+		}
 		pgmetrics.Record(pool)
 	}
 
@@ -68,9 +77,9 @@ func Run(ctx context.Context) (err error) {
 	}}
 	lookup := catalogclient.New(catalogv1.NewCatalogServiceClient(conn), c.catalogTimeout)
 	repo := postgres.New(pool)
-	svc := orders.New(repo, lookup)
+	svc := orders.NewWithConfirmation(repo, lookup, confirmed)
 	handler := httpapi.New(svc, localDemoBuyer, c.requestTimeout)
-	handler = server.GuardHTTP(handler, c.MaxInFlight, httpapi.GuardError)
+	handler = admission.GuardHTTP(handler, httpapi.GuardError)
 	api := server.NewHTTP(otelhttp.NewHandler(handler, "POST /orders"), c.requestTimeout)
 
 	listeners, err := server.Listen(startup, c.addr, c.AdminAddr, api, repo.Ready)

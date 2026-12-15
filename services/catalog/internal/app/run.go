@@ -47,14 +47,18 @@ func Run(ctx context.Context) (err error) {
 		return errors.New("database startup failed")
 	}
 	closeDB = pg.CloseStep(pool)
+	admission := server.NewAdmission(c.MaxInFlight)
 	if c.collector != "" {
+		if err := observe.RegisterAdmission(admission); err != nil {
+			return errors.New("telemetry initialization failed")
+		}
 		pgmetrics.Record(pool)
 	}
 	opts := []grpc.ServerOption{
 		grpc.MaxRecvMsgSize(64 << 10), grpc.MaxSendMsgSize(grpcserver.MaxResponseBytes),
 		grpc.MaxHeaderListSize(16 << 10), grpc.ConnectionTimeout(2 * time.Second),
 		grpc.StatsHandler(otelgrpc.NewServerHandler()),
-		grpc.ChainUnaryInterceptor(guardUnary(c.MaxInFlight), limitRPC),
+		grpc.ChainUnaryInterceptor(guardUnary(admission), limitRPC),
 	}
 	if c.transport != nil {
 		opts = append(opts, grpc.Creds(c.transport))
@@ -74,17 +78,12 @@ func Run(ctx context.Context) (err error) {
 	return listeners.Serve(ctx)
 }
 
-func guardUnary(maxInFlight int) grpc.UnaryServerInterceptor {
-	slots := make(chan struct{}, maxInFlight)
+func guardUnary(admission *server.Admission) grpc.UnaryServerInterceptor {
 	return func(ctx context.Context, req any, _ *grpc.UnaryServerInfo, next grpc.UnaryHandler) (reply any, err error) {
-		if maxInFlight > 0 {
-			select {
-			case slots <- struct{}{}:
-				defer func() { <-slots }()
-			default:
-				return nil, status.Error(codes.ResourceExhausted, "catalog overloaded")
-			}
+		if !admission.TryAcquire() {
+			return nil, status.Error(codes.ResourceExhausted, "catalog overloaded")
 		}
+		defer admission.Release()
 		defer func() {
 			if recover() != nil {
 				slog.ErrorContext(ctx, "RPC handler panicked")

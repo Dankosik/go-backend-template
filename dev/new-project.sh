@@ -30,7 +30,7 @@ yq 'del(.updates[] | select(.package-ecosystem == "docker-compose"))' .github/de
 source_module=$(go list -m -f '{{.Path}}')
 yq '.linters.settings.depguard.rules.business.files |= map(select(contains("/domain/") or startswith("!"))) |
     del(.linters.exclusions.rules[] | select(.path == "^tests/contract/catalog_test\\.go$"))' .golangci.yml >"$tmp/.golangci.yml"
-for file in internal/platform/{logging/{logger,logger_test},logtest/default,server/{config,config_test,listeners,listeners_test,drain_test,guard,guard_test,skip_drain_test}}.go; do
+for file in internal/platform/{logging/{logger,logger_test},logtest/default,server/{config,config_test,listeners,listeners_test,drain_test,admission,admission_test,guard,guard_test,skip_drain_test}}.go; do
     sed "s|\"$source_module/|\"$module/|g" "$file" >"$tmp/$file"
 done
 printf '%s\n' "$revision" >"$tmp/TEMPLATE_REVISION"

@@ -25,9 +25,9 @@ func TestReadyFollowsSessionWriteMode(t *testing.T) {
 		t.Fatal("cannot make session read-only")
 	}
 	key, input, item := fixture()
-	_, err := r.InsertOrLoad(ctx, key, input, item)
+	_, inserted, err := r.InsertOrLoad(ctx, key, input, item)
 	var pgErr *pgconn.PgError
-	if !errors.As(err, &pgErr) || pgErr.Code != "25006" {
+	if inserted || !errors.As(err, &pgErr) || pgErr.Code != "25006" {
 		t.Fatalf("read-only INSERT returned %T, want SQLSTATE 25006", err)
 	}
 	if err := r.Ready(ctx); err == nil {

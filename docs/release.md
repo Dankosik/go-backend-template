@@ -33,7 +33,7 @@ The runtime scenario starts the same Catalog and Orders images twice. The second
 
 On Go 1.27 the limited process should report the smaller of two and the control's processor count. Use a runner with more than two available CPUs to demonstrate the reduction. On smaller runners the test reports that CPU quota detection is inconclusive and still exercises the remaining checks.
 
-With `MAX_IN_FLIGHT=1`, a blocked Orders insert must cause another request to return `503 overloaded`. The admitted write must finish during SIGTERM drain. These checks cover behavior under constraints. Measure service latency and capacity separately.
+Both constrained services run with `MAX_IN_FLIGHT=1`. A blocked Orders insert must cause another request to return `503 overloaded`. The admitted write must finish during SIGTERM drain. The final Collector payload must show time at capacity and zero remaining handlers in both services, refusals only in Orders, two new drafts and one replay. Measure service latency and capacity separately.
 
 ### Review new migrations
 

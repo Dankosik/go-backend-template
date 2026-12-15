@@ -14,7 +14,7 @@ import (
 type ports struct {
 	find   func(context.Context, orders.RequestKey) (orders.StoredDraft, bool, error)
 	lookup func(context.Context, string) (orders.ItemSnapshot, error)
-	insert func(context.Context, orders.RequestKey, orders.CreateInput, orders.ItemSnapshot) (orders.StoredDraft, error)
+	insert func(context.Context, orders.RequestKey, orders.CreateInput, orders.ItemSnapshot) (orders.StoredDraft, bool, error)
 }
 
 func (p ports) Find(ctx context.Context, key orders.RequestKey) (orders.StoredDraft, bool, error) {
@@ -23,7 +23,7 @@ func (p ports) Find(ctx context.Context, key orders.RequestKey) (orders.StoredDr
 func (p ports) GetProduct(ctx context.Context, id string) (orders.ItemSnapshot, error) {
 	return p.lookup(ctx, id)
 }
-func (p ports) InsertOrLoad(ctx context.Context, key orders.RequestKey, in orders.CreateInput, item orders.ItemSnapshot) (orders.StoredDraft, error) {
+func (p ports) InsertOrLoad(ctx context.Context, key orders.RequestKey, in orders.CreateInput, item orders.ItemSnapshot) (orders.StoredDraft, bool, error) {
 	return p.insert(ctx, key, in, item)
 }
 
@@ -64,16 +64,16 @@ func TestCreateAndReplay(t *testing.T) {
 					}
 					return item, nil
 				},
-				insert: func(_ context.Context, gotKey orders.RequestKey, gotIn orders.CreateInput, gotItem orders.ItemSnapshot) (orders.StoredDraft, error) {
+				insert: func(_ context.Context, gotKey orders.RequestKey, gotIn orders.CreateInput, gotItem orders.ItemSnapshot) (orders.StoredDraft, bool, error) {
 					writes++
 					if writes != 1 || lookups != 1 || gotKey != key || gotIn != in || gotItem != item {
 						t.Fatalf("unexpected insert: key=%+v input=%+v item=%+v (lookups=%d writes=%d)", gotKey, gotIn, gotItem, lookups, writes)
 					}
 					stored = orders.StoredDraft{Input: gotIn, Draft: want}
 					if outcome == "confirmation_lost" {
-						return stored, orders.ErrOutcomeUnknown
+						return stored, false, orders.ErrOutcomeUnknown
 					}
-					return stored, nil
+					return stored, true, nil
 				},
 			}
 			s := orders.New(p, p)
@@ -102,12 +102,12 @@ func TestRetryAfterUnknownAbortedCommit(t *testing.T) {
 	p := ports{
 		find:   miss,
 		lookup: func(context.Context, string) (orders.ItemSnapshot, error) { return item, nil },
-		insert: func(context.Context, orders.RequestKey, orders.CreateInput, orders.ItemSnapshot) (orders.StoredDraft, error) {
+		insert: func(context.Context, orders.RequestKey, orders.CreateInput, orders.ItemSnapshot) (orders.StoredDraft, bool, error) {
 			writes++
 			if writes == 1 {
-				return orders.StoredDraft{}, orders.ErrOutcomeUnknown
+				return orders.StoredDraft{}, false, orders.ErrOutcomeUnknown
 			}
-			return orders.StoredDraft{Input: in, Draft: orders.Draft{ID: "confirmed", Status: "draft", Item: item}}, nil
+			return orders.StoredDraft{Input: in, Draft: orders.Draft{ID: "confirmed", Status: "draft", Item: item}}, true, nil
 		},
 	}
 	s := orders.New(p, p)
@@ -145,8 +145,8 @@ func TestCreateUsesConfirmedRecord(t *testing.T) {
 				if source == "insert_winner" {
 					p.find = miss
 					p.lookup = func(context.Context, string) (orders.ItemSnapshot, error) { return item, nil }
-					p.insert = func(context.Context, orders.RequestKey, orders.CreateInput, orders.ItemSnapshot) (orders.StoredDraft, error) {
-						return winner, nil
+					p.insert = func(context.Context, orders.RequestKey, orders.CreateInput, orders.ItemSnapshot) (orders.StoredDraft, bool, error) {
+						return winner, false, nil
 					}
 				}
 				got, err := orders.New(p, p).Create(t.Context(), key, in)
@@ -246,7 +246,7 @@ func TestCreateCatalogFailureStopsBeforeWrite(t *testing.T) {
 }
 
 func TestCreateCancellationBoundaries(t *testing.T) {
-	for _, stage := range []string{"before_find", "during_find", "during_catalog", "unknown_commit", "confirmed_commit"} {
+	for _, stage := range []string{"before_find", "during_find", "during_catalog", "unknown_commit", "confirmed_commit", "confirmed_replay"} {
 		t.Run(stage, func(t *testing.T) {
 			key, in, item := request()
 			ctx, cancel := context.WithCancel(t.Context())
@@ -274,20 +274,33 @@ func TestCreateCancellationBoundaries(t *testing.T) {
 			default:
 				p.find = miss
 				p.lookup = func(context.Context, string) (orders.ItemSnapshot, error) { return item, nil }
-				p.insert = func(ctx context.Context, _ orders.RequestKey, _ orders.CreateInput, _ orders.ItemSnapshot) (orders.StoredDraft, error) {
+				p.insert = func(ctx context.Context, _ orders.RequestKey, _ orders.CreateInput, _ orders.ItemSnapshot) (orders.StoredDraft, bool, error) {
 					stop(ctx)
 					if stage == "unknown_commit" {
-						return orders.StoredDraft{}, orders.ErrOutcomeUnknown
+						return orders.StoredDraft{}, false, orders.ErrOutcomeUnknown
 					}
-					return orders.StoredDraft{Input: in, Draft: winner}, nil
+					return orders.StoredDraft{Input: in, Draft: winner}, stage == "confirmed_commit", nil
 				}
 			}
-			got, err := orders.New(p, p).Create(ctx, key, in)
-			if stage == "confirmed_commit" {
+			confirmations := 0
+			s := orders.NewWithConfirmation(p, p, func(got context.Context, inserted bool) {
+				confirmations++
+				if got != ctx || inserted != (stage == "confirmed_commit") {
+					t.Errorf("unexpected confirmation: inserted=%t, context error=%v", inserted, got.Err())
+				}
+			})
+			got, err := s.Create(ctx, key, in)
+			if stage == "confirmed_commit" || stage == "confirmed_replay" {
+				if confirmations != 1 {
+					t.Errorf("got %d confirmations, want one despite cancellation", confirmations)
+				}
 				if err != nil || got != winner {
-					t.Fatalf("confirmed commit = (%+v, %v), want %+v", got, err, winner)
+					t.Fatalf("confirmed result = (%+v, %v), want %+v", got, err, winner)
 				}
 				return
+			}
+			if confirmations != 0 {
+				t.Fatal("confirmation without a successful result")
 			}
 			want := context.Canceled
 			if stage == "unknown_commit" {
