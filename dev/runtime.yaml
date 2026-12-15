@@ -6,6 +6,7 @@ services:
     environment:
       GOMEMLIMIT: 192MiB
       SERVICE_INSTANCE_ID: catalog-limited
+      MAX_IN_FLIGHT: "1"
   orders:
     cpus: 0.5
     mem_limit: 256m

@@ -41,6 +41,8 @@ On overload Orders returns `503 overloaded` and Catalog returns `RESOURCE_EXHAUS
 
 An application handler panic logs a fixed error event. Orders can still send `500 internal_error` before committing a response. Recovery cannot establish how much of the upload was read, so it closes HTTP/1 connections for requests with an announced body. After headers or a flush the transport aborts the response. A committed draft can survive either failure. Catalog returns `INTERNAL` on a unary handler panic. This policy covers the handler goroutine only. Never put request values in panic diagnostics.
 
+With OTLP enabled, compare [handler saturation and confirmed Orders operations](../internal/platform/observe/README.md#public-handler-admission) per `SERVICE_INSTANCE_ID`. Check the increase in `shop.server.admission.rejected` on each service to locate refusals. If saturation rises with database waits, investigate the pool and slow queries before increasing the admission limit. Separate new writes from replays when comparing throughput.
+
 ## Troubleshooting
 
 If `/readyz` succeeds but new drafts fail, inspect the unique constraint and index on `(buyer_id, request_key)`. Planning the insert can succeed with a deferrable constraint that fails at execution time. Check actual writes on a disposable migrated database.

@@ -40,6 +40,26 @@ The `http.server.request.duration`, `rpc.client.call.duration` and `rpc.server.c
 
 Pool metrics have no pool, host or database labels. Compare `pgxpool.acquired_connections` with `pgxpool.max_connections`. The cumulative `pgxpool.empty_acquire_wait_time` measures nanoseconds spent waiting on successful acquisitions. Check `pgxpool.canceled_acquires` separately for cancellations, including timeouts.
 
+## Public handler admission
+
+Orders HTTP and Catalog unary gRPC each share one admission limit across public connections. With OTLP enabled, the reader observes one snapshot per process. Health probes, open connections, gRPC decoding and work outside the guarded handler are excluded. None of these signals carry point attributes.
+
+| Metric | Interpretation |
+|---|---|
+| `shop.server.admission.active` | Gauge of admitted handlers that have not yet returned. Cancellation alone does not release a slot. |
+| `shop.server.admission.limit` | Gauge of the configured `MAX_IN_FLIGHT`. Zero in telemetry means unlimited. Leave the environment variable unset for that mode. |
+| `shop.server.admission.rejected` | Requests refused by this guard because all slots were taken. Other HTTP 503 or RPC errors do not increment it. |
+| `shop.server.admission.saturated.time` | Total seconds with all slots occupied, including any interval still open when read. Unlimited admission reports zero. |
+| `shop.server.admission.elapsed.time` | Total seconds since this guard was created, using the same clock as saturated time. |
+
+For each replica, divide the increase in saturated seconds by the increase in elapsed seconds over the same window. Skip resets and empty intervals. For delta exports divide the two interval totals directly. For example, 12 seconds at capacity in 60 seconds means 20% saturation even if both snapshots show zero active handlers. Across replicas, sum the increases before dividing and also inspect individual hot replicas.
+
+## Confirmed Orders operations
+
+`shop.orders.draft.created` counts a new draft only after a confirmed commit. `shop.orders.draft.replayed` counts a matching stored result, including a concurrent insert loser that loads the winner. Conflicting inputs, errors and unconfirmed commits count toward neither. A later successful retry of an already stored draft counts as a replay.
+
+These counters measure service outcomes before the HTTP response is written. They cannot establish client delivery or replace a database audit. Compare them with HTTP outcomes and pool waits. Never attach buyer IDs, draft IDs or keys.
+
 ## Adding a signal
 
 The wildcard view filters attributes before aggregation. Keep a restrictive fallback when introducing a specialized view. Unmatched instruments can otherwise use the SDK default and retain private labels. Extend [TestTransportTelemetry](telemetry_test.go) to check a permitted outcome and a private marker in the actual OTLP payload. Verify both the expected totals and the absence of unwanted labels.

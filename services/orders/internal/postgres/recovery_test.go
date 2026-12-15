@@ -61,8 +61,8 @@ func TestKnownCommitFailures(t *testing.T) {
 			config.ConnConfig.Tracer = beforeCommit{abort: tc.abort}
 			repo := postgres.New(pgtest.OpenPool(t, ctx, config))
 			key, input, item := fixture()
-			got, err := repo.InsertOrLoad(ctx, key, input, item)
-			if got != (orders.StoredDraft{}) || !errors.Is(err, tc.want) || errors.Is(err, orders.ErrOutcomeUnknown) {
+			got, inserted, err := repo.InsertOrLoad(ctx, key, input, item)
+			if inserted || got != (orders.StoredDraft{}) || !errors.Is(err, tc.want) || errors.Is(err, orders.ErrOutcomeUnknown) {
 				t.Fatalf("expected a known failure without a draft, got %T", err)
 			}
 			if !tc.abort && !pgconn.SafeToRetry(err) {
@@ -102,8 +102,8 @@ func TestLostCommitReplyRecoveredByKey(t *testing.T) {
 	}
 	faulty := postgres.New(pgtest.OpenPool(t, ctx, faultyConfig))
 	key, input, item := fixture()
-	got, err := faulty.InsertOrLoad(ctx, key, input, item)
-	if !errors.Is(err, orders.ErrOutcomeUnknown) || got != (orders.StoredDraft{}) {
+	got, inserted, err := faulty.InsertOrLoad(ctx, key, input, item)
+	if inserted || !errors.Is(err, orders.ErrOutcomeUnknown) || got != (orders.StoredDraft{}) {
 		t.Fatalf("lost COMMIT confirmation = %+v, %T; want unknown outcome", got, err)
 	}
 
@@ -111,8 +111,8 @@ func TestLostCommitReplyRecoveredByKey(t *testing.T) {
 	if err != nil || !found || winner.Input != input || winner.Draft.ID == "" || winner.Draft.Item != item {
 		t.Fatalf("recover by key = %+v, %t, %T", winner, found, err)
 	}
-	got, err = normal.InsertOrLoad(ctx, key, input, item)
-	if err != nil || got != winner {
+	got, inserted, err = normal.InsertOrLoad(ctx, key, input, item)
+	if err != nil || inserted || got != winner {
 		t.Fatalf("retry after lost confirmation = %+v, %T; want original draft", got, err)
 	}
 }
