@@ -39,14 +39,20 @@ func TestGuardHTTPAbortsCommittedResponses(t *testing.T) {
 	var logs bytes.Buffer
 	logtest.SetDefault(t, slog.New(slog.NewTextHandler(&logs, nil)))
 	const secret = "PRIVATE-CANARY"
-	for name, action := range map[string]func(http.ResponseWriter){
-		"abort":  func(http.ResponseWriter) { panic(http.ErrAbortHandler) },
-		"switch": func(w http.ResponseWriter) { w.WriteHeader(http.StatusSwitchingProtocols) },
-		"ok":     func(w http.ResponseWriter) { w.WriteHeader(http.StatusOK) },
-		"header": func(w http.ResponseWriter) { w.WriteHeader(201) },
-		"body":   func(w http.ResponseWriter) { _, _ = w.Write([]byte("partial")) },
-		"string": func(w http.ResponseWriter) { _, _ = io.WriteString(w, "partial") },
-		"flush":  func(w http.ResponseWriter) { w.(http.Flusher).Flush() },
+	for name, action := range map[string]func(*testing.T, http.ResponseWriter){
+		"abort":  func(*testing.T, http.ResponseWriter) { panic(http.ErrAbortHandler) },
+		"switch": func(_ *testing.T, w http.ResponseWriter) { w.WriteHeader(http.StatusSwitchingProtocols) },
+		"ok":     func(_ *testing.T, w http.ResponseWriter) { w.WriteHeader(http.StatusOK) },
+		"header": func(_ *testing.T, w http.ResponseWriter) { w.WriteHeader(201) },
+		"body":   func(_ *testing.T, w http.ResponseWriter) { _, _ = w.Write([]byte("partial")) },
+		"string": func(_ *testing.T, w http.ResponseWriter) { _, _ = io.WriteString(w, "partial") },
+		"flush": func(t *testing.T, w http.ResponseWriter) {
+			flusher, ok := w.(http.Flusher)
+			if !ok {
+				t.Fatalf("response writer %T does not support flushing", w)
+			}
+			flusher.Flush()
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			logs.Reset()
@@ -55,7 +61,7 @@ func TestGuardHTTPAbortsCommittedResponses(t *testing.T) {
 					w.WriteHeader(204)
 					return
 				}
-				action(w)
+				action(t, w)
 				panic(secret)
 			}), 1, nil)
 			w := httptest.NewRecorder()
@@ -218,7 +224,8 @@ func TestOverloadRespondsBeforeRequestBodyCompletes(t *testing.T) {
 	t.Cleanup(func() { close(release) })
 	send := func(raw string) net.Conn {
 		t.Helper()
-		c, err := net.DialTimeout("tcp", s.Listener.Addr().String(), time.Second)
+		dialer := net.Dialer{Timeout: time.Second}
+		c, err := dialer.DialContext(t.Context(), "tcp", s.Listener.Addr().String())
 		if err != nil {
 			t.Fatal(err)
 		}

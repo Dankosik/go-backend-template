@@ -139,7 +139,10 @@ func ordersEndpoint(t *testing.T, media string) func(key, body string) reply {
 		if len(data) > limit {
 			err = errors.New("unexpected response over 64 KiB")
 		}
-		contentType, _, _ := mime.ParseMediaType(res.Header.Get("Content-Type"))
+		if err != nil {
+			return reply{err: err}
+		}
+		contentType, _, err := mime.ParseMediaType(res.Header.Get("Content-Type"))
 		return reply{status: res.StatusCode, media: contentType, body: data, err: err}
 	}
 }
