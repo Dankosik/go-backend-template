@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Local evidence only. A deployment needs separately authenticated provenance.
 set -euo pipefail
 source dev/service.sh
 service_targets

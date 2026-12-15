@@ -1,4 +1,3 @@
-// Package httpapi serves the public Orders draft endpoint.
 package httpapi
 
 import (
@@ -16,16 +15,12 @@ import (
 	"example.com/shop/services/orders/internal/orders"
 )
 
-// Creator creates a confirmed draft or replays the original one for the key.
 type Creator interface {
 	Create(context.Context, orders.RequestKey, orders.CreateInput) (orders.Draft, error)
 }
 
 const bodyLimit = 16 << 10
 
-// New mounts POST /orders for one server-established buyer. It panics on a
-// missing service, invalid buyer token or nonpositive timeout. Never derive
-// buyerID from request headers, query parameters or the order document.
 func New(svc Creator, buyerID string, timeout time.Duration) http.Handler {
 	if svc == nil || !orders.ValidRequestToken(buyerID) || timeout <= 0 {
 		panic("httpapi: invalid orders handler configuration")
@@ -35,7 +30,7 @@ func New(svc Creator, buyerID string, timeout time.Duration) http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		ctx, cancel := context.WithTimeout(r.Context(), timeout)
 		defer cancel()
-		// Bound net/http's body drain even when rejecting before decoding.
+
 		release, err := boundRead(ctx, w, r.Body)
 		if err != nil {
 			problem(ctx, w, 500, "internal_error", "The request could not be completed.")
@@ -101,7 +96,7 @@ func New(svc Creator, buyerID string, timeout time.Duration) http.Handler {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)
 		slog.InfoContext(ctx, "draft confirmed", "status", http.StatusCreated)
-		_, _ = w.Write(result) // A lost response must not trigger another Create.
+		_, _ = w.Write(result)
 	})
 }
 
@@ -141,8 +136,7 @@ func boundRead(ctx context.Context, w http.ResponseWriter, body io.ReadCloser) (
 	if !errors.Is(err, http.ErrNotSupported) {
 		return func() {}, err
 	}
-	// Non-network transports may lack socket deadlines. Request.Body's
-	// contract requires Close to unblock a concurrent Read.
+
 	done := make(chan struct{})
 	stop := context.AfterFunc(ctx, func() {
 		_ = body.Close()

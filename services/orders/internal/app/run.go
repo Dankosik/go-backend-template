@@ -22,8 +22,6 @@ import (
 	"google.golang.org/grpc"
 )
 
-// Run owns the Orders process until cancellation or a listener failure.
-// Errors contain only safe diagnostics. The caller must exit on failure.
 func Run(ctx context.Context) (err error) {
 	c, err := loadConfig()
 	slog.SetDefault(logging.Logger(os.Stdout, "orders", c.Version, c.Level))
@@ -73,7 +71,6 @@ func Run(ctx context.Context) (err error) {
 		pgmetrics.Record(pool)
 	}
 
-	// The lazy client keeps durable replays available during Catalog outages.
 	conn, err = grpc.NewClient(c.target,
 		grpc.WithTransportCredentials(c.transport),
 		grpc.WithStatsHandler(otelgrpc.NewClientHandler()),

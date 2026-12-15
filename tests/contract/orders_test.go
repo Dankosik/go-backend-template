@@ -90,7 +90,7 @@ func TestOrdersRefusal(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			key := rand.Text()
 			post(key, tc.body).problem(t, tc.status, tc.code, key)
-			// A refused request must leave this key available for a corrected order.
+
 			post(key, tea).draft(t, "p1")
 		})
 	}
@@ -175,12 +175,12 @@ func (r reply) draft(t *testing.T, product string) saved {
 		t.Fatalf("invalid draft or missing snapshot for %s", product)
 	}
 	if product == "free" {
-		if *item.Price != 0 || item.Title != "Бесплатно" {
+		if *item.Price != 0 || item.Title != "Free" {
 			t.Fatal("wrong snapshot for free product")
 		}
 	} else if want := os.Getenv("EXPECT_TITLE"); want != "" && item.Title != want {
 		t.Fatalf("got %q, want %q for this version pair", item.Title, want)
-	} else if *item.Price != 1250 || (item.Title != "Чай" && item.Title != "Чай 100 г") {
+	} else if *item.Price != 1250 || (item.Title != "Tea" && item.Title != "Tea 100 g") {
 		t.Fatal("wrong tea price or title")
 	}
 	return saved{d.ID, item.Title}

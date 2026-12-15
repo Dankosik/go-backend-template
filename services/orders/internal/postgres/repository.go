@@ -1,4 +1,3 @@
-// Package postgres stores immutable Orders drafts in PostgreSQL.
 package postgres
 
 import (
@@ -13,7 +12,6 @@ import (
 	"example.com/shop/services/orders/internal/orders"
 )
 
-// Repository uses the caller's Orders pool.
 type Repository struct{ pool *pgxpool.Pool }
 
 var _ orders.Repository = (*Repository)(nil)
@@ -27,9 +25,6 @@ const insert = `INSERT INTO public.drafts
 	VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (buyer_id, request_key) DO NOTHING
 	RETURNING ` + columns
 
-// Ready checks write mode and plans both statements on one connection.
-// EXPLAIN without ANALYZE never writes a draft. The migration tests exercise
-// the actual INSERT because planning accepts a deferrable unique constraint.
 func (r *Repository) Ready(ctx context.Context) error {
 	var batch pgx.Batch
 	var readOnly bool
@@ -54,7 +49,7 @@ func scan(row pgx.Row) (orders.StoredDraft, error) {
 		return orders.StoredDraft{}, err
 	}
 	d.Status = "draft"
-	// Orders accepts only snapshots matching all three original input fields.
+
 	return orders.StoredDraft{Draft: d, Input: orders.CreateInput{
 		ProductID: i.ProductID, ExpectedPriceMinor: i.UnitPriceMinor, Currency: i.Currency,
 	}}, nil
@@ -76,13 +71,12 @@ func (r *Repository) InsertOrLoad(ctx context.Context, key orders.RequestKey, in
 	defer func() {
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 		defer cancel()
-		_ = tx.Rollback(cleanup) // No-op after Commit, even on a lost reply.
+		_ = tx.Rollback(cleanup)
 	}()
 
 	d, err := scan(tx.QueryRow(ctx, insert, key.BuyerID, key.Key, input.ProductID, item.Title, input.ExpectedPriceMinor, input.Currency))
 	if errors.Is(err, pgx.ErrNoRows) {
-		// The winner may have committed after the INSERT took its snapshot.
-		// This second statement sees that immutable, already committed row.
+
 		return scan(tx.QueryRow(ctx, find, key.BuyerID, key.Key))
 	}
 	if err != nil {

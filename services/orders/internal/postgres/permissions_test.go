@@ -29,7 +29,6 @@ func TestApplicationPermissions(t *testing.T) {
 	_, err = tx.Exec(ctx, `CREATE TABLE public.permission_probe (n integer)`)
 	pgtest.RequireDenied(t, err)
 
-	// Keep this role's credentials, changing only the destination database.
 	foreign := config.ConnConfig.Copy()
 	foreign.Database = pgtest.Config(t, "CATALOG_DATABASE_URL").ConnConfig.Database
 	conn, err := pgx.ConnectConfig(ctx, foreign)

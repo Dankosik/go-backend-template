@@ -23,8 +23,6 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// A timed-out acquire must be visible even when the counter for successful
-// waits does not move. Use the same OTLP path and label policy as both apps.
 func TestBusyPoolSignals(t *testing.T) {
 	t.Setenv("OTEL_METRIC_EXPORT_INTERVAL", "60000")
 	t.Setenv("OTEL_RESOURCE_ATTRIBUTES", "private.marker=synthetic-secret")

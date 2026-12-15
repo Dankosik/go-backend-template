@@ -12,7 +12,6 @@ fi
 git archive "$base" "${schema[@]}" | tar -xf - -C "$tmp"
 (cd "$tmp" && buf build -o old.binpb)
 buf breaking --against "$tmp/old.binpb"
-# Keep the user's working tree intact even when generation fails.
 buf generate --output "$tmp"
 diff -ru internal/gen/go "$tmp/internal/gen/go"
 changes=$(git status --porcelain --untracked-files=all -- internal/gen/go)

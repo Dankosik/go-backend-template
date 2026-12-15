@@ -58,7 +58,7 @@ func TestPoolConfig(t *testing.T) {
 }
 
 func TestPoolConfigLimits(t *testing.T) {
-	// Validate the full range without opening a thousand connections.
+
 	const dsn = testDSN + "&pool_max_conn_idle_time=0&pool_max_conn_lifetime=0"
 	cfg, err := poolConfig(dsn, 1024)
 	if err != nil {
@@ -94,7 +94,7 @@ func TestOpenRejectsInvalidConfig(t *testing.T) {
 		{"negative-jitter", testDSN + "&pool_max_conn_lifetime_jitter=-1s", 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			// Check the rejection before pool creation, not a later dial failure.
+
 			cfg, err := poolConfig(tc.dsn, tc.maxConns)
 			if cfg != nil || err == nil {
 				t.Fatal("invalid configuration accepted")
@@ -109,7 +109,7 @@ func TestOpenRejectsInvalidConfig(t *testing.T) {
 }
 
 func TestBoundedStartupOnStalledDatabase(t *testing.T) {
-	// A TCP handshake succeeds, but the peer never sends a PostgreSQL reply.
+
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -155,7 +155,7 @@ func TestOpenPreservesContextErrors(t *testing.T) {
 func TestOpenDoesNotReturnUnreachablePool(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	// A nonexistent Unix socket in our own directory cannot reach a real DB.
+
 	dsn := fmt.Sprintf("host='%s' user=%s password=%s dbname=test sslmode=disable", t.TempDir(), canary, canary)
 	pool, err := Open(ctx, dsn, 1)
 	if pool != nil || err == nil || !strings.Contains(err.Error(), "ping") {

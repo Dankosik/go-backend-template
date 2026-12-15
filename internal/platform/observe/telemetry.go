@@ -1,4 +1,3 @@
-// Package observe configures OpenTelemetry providers for instrumented services.
 package observe
 
 import (
@@ -25,11 +24,6 @@ import (
 
 const exportTimeout = 2 * time.Second
 
-// Start installs process-wide providers. Call once, before creating transport
-// handlers. endpoint is a trusted OTLP/HTTP base URL (empty: correlate spans
-// without exporting). Service, version and instrumentation names are trusted
-// deployment/code constants, never request data. Call stop once after draining
-// handlers, with a fresh context. Expiry can discard buffered telemetry.
 func Start(ctx context.Context, service, version, endpoint string) (func(context.Context) error, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -42,7 +36,7 @@ func Start(ctx context.Context, service, version, endpoint string) (func(context
 		}
 		base = u
 	}
-	// An SDK error can include the endpoint or collector response body.
+
 	otel.SetErrorHandler(otel.ErrorHandlerFunc(func(error) { slog.Warn("telemetry SDK operation failed") }))
 	res := resource.NewSchemaless(attribute.String("service.name", service), attribute.String("service.version", version))
 	traceOpts := []sdktrace.TracerProviderOption{sdktrace.WithResource(res), sdktrace.WithRawSpanLimits(sdktrace.SpanLimits{})}
@@ -72,8 +66,7 @@ func Start(ctx context.Context, service, version, endpoint string) (func(context
 		}
 		processor = sdktrace.NewBatchSpanProcessor(summaryExporter{te, res}, sdktrace.WithExportTimeout(exportTimeout))
 		traceOpts = append(traceOpts, sdktrace.WithSpanProcessor(processor))
-		// HTTP and RPC duration histograms supply counts and latency by outcome.
-		// Exemplars can retain even attributes dropped by a view.
+
 		view := sdkmetric.NewView(sdkmetric.Instrument{Name: "*"}, sdkmetric.Stream{AttributeFilter: outcomeLabel})
 		metricOpts = append(metricOpts,
 			sdkmetric.WithView(view), sdkmetric.WithExemplarFilter(exemplar.AlwaysOffFilter),
@@ -90,8 +83,7 @@ func Start(ctx context.Context, service, version, endpoint string) (func(context
 		defer cancel()
 		terr := tp.Shutdown(ctx)
 		if terr != nil && processor != nil {
-			// With an already expired context the SDK can retire the provider
-			// before notifying its processor. Signal its idempotent shutdown too.
+
 			_ = processor.Shutdown(ctx)
 		}
 		merr := mp.Shutdown(ctx)
@@ -121,8 +113,6 @@ func outcomeLabel(kv attribute.KeyValue) bool {
 	return false
 }
 
-// Both SDK providers merge OTEL_RESOURCE_ATTRIBUTES into WithResource.
-// Only export the explicit service identity, without mutating SDK-owned data.
 type metricExporter struct {
 	sdkmetric.Exporter
 	identity *resource.Resource
@@ -134,9 +124,6 @@ func (e metricExporter) Export(ctx context.Context, data *metricdata.ResourceMet
 	return e.Exporter.Export(ctx, &out)
 }
 
-// Transport instrumentation can put raw URLs, unknown methods and error text
-// into spans. Export topology, timing and outcome, not arbitrary request data.
-// RawSpanLimits above disables attributes, links and events at collection.
 type summaryExporter struct {
 	sdktrace.SpanExporter
 	identity *resource.Resource

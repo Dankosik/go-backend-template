@@ -21,8 +21,6 @@ import (
 	"google.golang.org/grpc"
 )
 
-// Run owns the Catalog process until cancellation or a listener failure.
-// Errors contain only safe diagnostics. The caller must exit on failure.
 func Run(ctx context.Context) (err error) {
 	c, err := loadConfig()
 	slog.SetDefault(logging.Logger(os.Stdout, "catalog", c.Version, c.Level))

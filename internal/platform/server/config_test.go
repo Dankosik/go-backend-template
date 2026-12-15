@@ -43,7 +43,7 @@ func TestLoadReportsFirstInvalidSetting(t *testing.T) {
 	for _, key := range keys {
 		t.Setenv(key, secret)
 	}
-	// Fix one setting at a time, leaving all subsequent inputs malformed.
+
 	for _, key := range keys {
 		got, err := server.Load(":8081")
 		if err == nil || !strings.Contains(err.Error(), key) || strings.Contains(err.Error(), secret) {

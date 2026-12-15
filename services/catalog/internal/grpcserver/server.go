@@ -1,4 +1,3 @@
-// Package grpcserver exposes published Catalog products through the v1 RPC.
 package grpcserver
 
 import (
@@ -12,12 +11,10 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// Lookup reads a published product, treating hidden and absent products alike.
 type Lookup interface {
 	GetProduct(ctx context.Context, productID string) (catalog.Product, error)
 }
 
-// Server translates Catalog results into the v1 wire contract.
 type Server struct {
 	catalogv1.UnimplementedCatalogServiceServer
 	svc Lookup
@@ -25,10 +22,8 @@ type Server struct {
 
 var _ catalogv1.CatalogServiceServer = (*Server)(nil)
 
-// New adapts svc without taking ownership of its resources.
 func New(svc Lookup) *Server { return &Server{svc: svc} }
 
-// GetProduct includes the price even when the product is free.
 func (s *Server) GetProduct(ctx context.Context, req *catalogv1.GetProductRequest) (*catalogv1.GetProductResponse, error) {
 	id := req.GetProductId()
 	if !catalog.ValidProductID(id) {

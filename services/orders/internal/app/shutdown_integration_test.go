@@ -27,7 +27,6 @@ func TestShutdownWithHeldConnection(t *testing.T) {
 	}
 	defer conn.Release()
 
-	// pgx will not complete Close until this test returns the checked-out lease.
 	started := make(chan struct{})
 	closed := make(chan struct{})
 	result := make(chan error, 1)

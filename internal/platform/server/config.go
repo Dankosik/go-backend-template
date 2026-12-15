@@ -1,5 +1,3 @@
-// Package server owns the process settings, health checks and shutdown
-// policy shared by the Catalog and Orders listeners.
 package server
 
 import (
@@ -16,8 +14,6 @@ import (
 	"time"
 )
 
-// Settings covers the process profile, logging and listener lifecycle.
-// Deployment metadata (including Version) is trusted.
 type Settings struct {
 	Local                           bool
 	Version                         string
@@ -26,8 +22,6 @@ type Settings struct {
 	StartupTimeout, ShutdownTimeout time.Duration
 }
 
-// Load reads process-wide settings. Service-specific addresses, credentials
-// and request budgets belong in each app package.
 func Load(defaultAdmin string) (Settings, error) {
 	var s Settings
 	s.Version = cmp.Or(os.Getenv("SERVICE_VERSION"), "dev")
@@ -61,8 +55,6 @@ func Load(defaultAdmin string) (Settings, error) {
 	return s, err
 }
 
-// CollectorEndpoint reads the optional OTLP endpoint and enforces HTTPS
-// outside local development. The exporter validates the full base URL.
 func CollectorEndpoint(local bool) (string, error) {
 	endpoint := os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT")
 	if !local && endpoint != "" && !strings.HasPrefix(endpoint, "https://") {
@@ -71,7 +63,6 @@ func CollectorEndpoint(local bool) (string, error) {
 	return endpoint, nil
 }
 
-// Timeout reads a positive duration up to five minutes.
 func Timeout(name string, fallback time.Duration) (time.Duration, error) {
 	raw := os.Getenv(name)
 	if raw == "" {
@@ -84,7 +75,6 @@ func Timeout(name string, fallback time.Duration) (time.Duration, error) {
 	return d, nil
 }
 
-// Address reads a TCP host and numeric port. An empty host is a wildcard bind.
 func Address(name, fallback string) (string, error) {
 	addr := cmp.Or(os.Getenv(name), fallback)
 	host, port, err := net.SplitHostPort(addr)
@@ -95,9 +85,6 @@ func Address(name, fallback string) (string, error) {
 	return addr, nil
 }
 
-// TLS loads the process identity and dedicated trust roots. Only an explicit
-// local profile may omit all three files. Callers must set the peer name
-// (client) or require and verify a peer certificate (server).
 func TLS(local bool) (*tls.Config, error) {
 	ca, cert, key := os.Getenv("TLS_CA_FILE"), os.Getenv("TLS_CERT_FILE"), os.Getenv("TLS_KEY_FILE")
 	if ca == "" && cert == "" && key == "" && local {

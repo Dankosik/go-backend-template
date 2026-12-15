@@ -8,15 +8,11 @@ import (
 	"strings"
 )
 
-// Settings holds the inputs for Open and OpenVerified. DatabaseURL may
-// contain credentials. Never log the whole struct.
 type Settings struct {
 	DatabaseURL string
 	MaxConns    int32
 }
 
-// LoadSettings requires DATABASE_URL and reads DB_MAX_CONNS in decimal
-// (1–1024, default 10). The pool validates the DSN when it opens.
 func LoadSettings() (Settings, error) {
 	dsn := os.Getenv("DATABASE_URL")
 	if strings.TrimSpace(dsn) == "" {

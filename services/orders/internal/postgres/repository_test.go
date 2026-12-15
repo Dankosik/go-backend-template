@@ -59,7 +59,6 @@ func TestConcurrentDuplicateAndReplay(t *testing.T) {
 		t.Fatalf("duplicate submissions left %d records, error %T", count, err)
 	}
 
-	// A different proposal cannot change even the title of the winner.
 	input.ProductID, item.ProductID, item.Title = "free", "free", "New title"
 	input.ExpectedPriceMinor, item.UnitPriceMinor = 0, 0
 	got, err := r.InsertOrLoad(ctx, key, input, item)
@@ -94,7 +93,6 @@ func checkBlockedDuplicate(t *testing.T, cancelWaiter bool) {
 		t.Fatal("cannot identify waiting session")
 	}
 
-	// Hold the key on a separate connection until the INSERT has its snapshot.
 	holder, err := pgtest.OpenPool(t, ctx, cfg.Copy()).Begin(ctx)
 	if err != nil {
 		t.Fatal("cannot start competing transaction")
@@ -113,7 +111,7 @@ func checkBlockedDuplicate(t *testing.T, cancelWaiter bool) {
 	waiter, cancel := context.WithCancel(ctx)
 	defer cancel()
 	done := make(chan struct{})
-	t.Cleanup(func() { <-done }) // Join after rollback on any test failure.
+	t.Cleanup(func() { <-done })
 	var got orders.StoredDraft
 	var waitErr error
 	go func() {

@@ -1,5 +1,4 @@
 -- +goose Up
--- Store the accepted catalog snapshot so replays do not depend on Catalog.
 CREATE TABLE public.drafts (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     buyer_id text NOT NULL CHECK (octet_length(buyer_id) BETWEEN 1 AND 128),

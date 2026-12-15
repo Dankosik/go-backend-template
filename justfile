@@ -75,11 +75,9 @@ contracts base="HEAD":
 integration:
     @bash dev/test-stack.sh integration
 
-# Uses the images built by 'just images'.
 smoke:
     @bash dev/test-stack.sh smoke
 
-# Test candidate images against images built from a supported Git revision.
 matrix base:
     @bash dev/matrix.sh "$1"
 
@@ -99,7 +97,6 @@ verify base="HEAD":
     just smoke
     just security
 
-# Repeat the PR job from a clean checkout with the full base commit SHA.
 pr base:
     @base=$(git rev-parse --verify --end-of-options "$1^{commit}"); [[ $base == "$1" ]] || { echo "Provide the full PR base commit SHA." >&2; exit 2; }
     shellcheck dev/*.sh

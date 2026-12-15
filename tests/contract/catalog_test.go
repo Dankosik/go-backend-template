@@ -50,8 +50,8 @@ func TestCatalog(t *testing.T) {
 		id, title string
 		price     int64
 	}{
-		{"p1", "Чай", 1250},
-		{"free", "Бесплатно", 0},
+		{"p1", "Tea", 1250},
+		{"free", "Free", 0},
 	} {
 		t.Run(tc.id, func(t *testing.T) {
 			got, err := lookup(t, client, tc.id)
@@ -87,8 +87,7 @@ func TestCatalog(t *testing.T) {
 			var requested atomic.Bool
 			bad := catalogClient(t, target, credentials.NewTLS(&tls.Config{
 				RootCAs: roots,
-				// An empty chain sends no certificate. Explicitly offer the
-				// untrusted leaf even though its issuer is outside the CA list.
+
 				GetClientCertificate: func(*tls.CertificateRequestInfo) (*tls.Certificate, error) {
 					requested.Store(true)
 					return &tc.cert, nil
@@ -97,7 +96,7 @@ func TestCatalog(t *testing.T) {
 			if _, err := lookup(t, bad, "p1"); !requested.Load() || status.Code(err) != codes.Unavailable {
 				t.Fatalf("want transport refusal, certificate requested=%t, RPC error=%v", requested.Load(), err)
 			}
-			// A fresh trusted connection must still complete the handshake.
+
 			if _, err := lookup(t, catalogClient(t, target, creds), "p1"); err != nil {
 				t.Fatalf("trusted client failed after refusal: %v", err)
 			}

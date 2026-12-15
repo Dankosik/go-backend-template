@@ -1,4 +1,3 @@
-// Package postgres reads Catalog products from PostgreSQL.
 package postgres
 
 import (
@@ -11,7 +10,6 @@ import (
 	"example.com/shop/services/catalog/internal/catalog"
 )
 
-// Repository uses the caller's Catalog pool.
 type Repository struct{ pool *pgxpool.Pool }
 
 var _ catalog.Repository = (*Repository)(nil)

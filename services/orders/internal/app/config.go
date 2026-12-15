@@ -1,4 +1,3 @@
-// Package app wires the Orders process.
 package app
 
 import (

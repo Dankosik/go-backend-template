@@ -1,4 +1,3 @@
-// Package app wires the Catalog process.
 package app
 
 import (

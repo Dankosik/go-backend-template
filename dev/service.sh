@@ -3,7 +3,6 @@ set -euo pipefail
 
 fail() { echo "$1" >&2; exit 2; }
 
-# Validate all command packages before selecting any service for work.
 service_targets() {
     local LC_ALL=C dir name actual expected
     local commands=()
@@ -31,7 +30,6 @@ service_targets() {
 
 image_tag() { printf 'shop-%s:%s\n' "$1" "${2:-local}"; }
 
-# Evidence and the compatibility matrix share the target and tag conventions.
 if [[ ${BASH_SOURCE[0]} != "$0" ]]; then return; fi
 
 build_service() {
@@ -53,7 +51,6 @@ esac
 for name in "${services[@]}"; do
     case $1 in
         image|images)
-            # Dirty builds are useful locally but cannot supply release evidence.
             revision=uncommitted
             if sha=$(git rev-parse --verify HEAD 2>/dev/null); then
                 changes=$(git status --porcelain --untracked-files=all)
@@ -81,7 +78,6 @@ for name in "${services[@]}"; do
                 fail "No migrations for $name."
             fi
             build_service "$name"
-            # Hand signals directly to the service, without a go run supervisor.
             exec "./bin/$name" ;;
     esac
 done

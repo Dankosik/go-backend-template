@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# An isolated, disposable stack. Never reuse developer ports, volumes or names.
 set -euo pipefail
 mode=${1:?integration or smoke}
 case $mode in integration|smoke|matrix) ;; *) exit 2 ;; esac
@@ -43,7 +42,6 @@ if [[ $mode == integration ]]; then
     exit 0
 fi
 
-# The parent directory stays private. Each container sees only its own leaf.
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 \
     -subj /CN=disposable-test-ca -keyout "$scratch/ca.key" -out "$scratch/ca.pem"
 for svc in catalog orders; do
@@ -65,8 +63,6 @@ export TLS_CA_FILE="$scratch/ca.pem" TLS_CERT_FILE="$scratch/orders/cert.pem" TL
 compose up -d collector
 
 wait_ready() {
-    # A published port can return an empty reply while the process starts.
-    # Retry only this read-only probe, never the order POST.
     curl -fsS --retry 20 --retry-delay 1 --max-time 2 --retry-all-errors "$1/readyz" >/dev/null
 }
 start_pair() {
@@ -80,7 +76,6 @@ start_pair() {
     wait_ready "$ORDERS_ADMIN_URL"
 }
 if [[ $mode == matrix ]]; then
-    # Previous, candidate and rollback all share the same upgraded database.
     export SMOKE_KEY="$project" CATALOG_IMAGE ORDERS_IMAGE
     for pair in old-old old-new old-old new-old new-new new-old old-old; do
         CATALOG_IMAGE=${OLD_CATALOG:?set OLD_CATALOG}
@@ -106,7 +101,6 @@ if [[ $mode == matrix ]]; then
             -c "SELECT id, product_id, title, unit_price_minor, currency FROM public.drafts WHERE buyer_id='demo-buyer' AND request_key='$project'")
         [[ $persisted == "$id|"* && ${first_snapshot:-$persisted} == "$persisted" ]]
         first_snapshot=$persisted
-        # A draft created by candidate Orders must also replay on rollback.
         if [[ $pair == new-new || -s "$scratch/candidate" ]]; then
             SMOKE_KEY="$project-upgrade" go test -count=1 -v -tags smoke ./tests/smoke | tee "$scratch/after"
             replay_id=$(sed -n 's/^SMOKE_ID=//p' "$scratch/after")
@@ -117,10 +111,9 @@ if [[ $mode == matrix ]]; then
             grep '^SMOKE_' "$scratch/after" | cmp "$scratch/candidate" -
         fi
         if [[ ${CHECK_TITLE_UPGRADE:-0} == 1 ]]; then
-            export EXPECT_TITLE="Чай"
-            if [[ $pair == new-new ]]; then EXPECT_TITLE="Чай 100 г"; fi
+            export EXPECT_TITLE="Tea"
+            if [[ $pair == new-new ]]; then EXPECT_TITLE="Tea 100 g"; fi
         fi
-        # A fresh key forces a live call even after a saved result is available.
         go test -count=1 -v -tags integration ./tests/contract
     done
     exit 0
@@ -128,24 +121,20 @@ fi
 
 private_marker="private-$project"
 export SMOKE_RESOURCE_ATTRIBUTES="smoke.marker=$private_marker"
-# Keep shutdown comfortably shorter than the request (15s) and curl (20s).
 export ORDERS_TEST_SHUTDOWN_TIMEOUT=8s
 start_pair
-export EXPECT_TITLE="Чай 100 г"
+export EXPECT_TITLE="Tea 100 g"
 go test -count=1 -tags integration -v ./tests/contract
 orders_sql() {
     compose exec -T db psql -At -U orders_migrator -d orders -v ON_ERROR_STOP=1 -c "$1"
 }
 refresh_orders_role() {
-    # ALTER ROLE applies at login. Evict only this disposable Orders pool.
     compose exec -T db psql -At -U postgres -d orders -v ON_ERROR_STOP=1 \
         -c "ALTER ROLE orders_app IN DATABASE orders $1" \
         -c "SELECT pg_terminate_backend(pid, 2000) FROM pg_stat_activity
             WHERE datname=current_database() AND usename='orders_app'"
 }
 refresh_orders_role 'SET default_transaction_read_only TO on'
-# The first 503 could come from a stale socket. Require a live replacement
-# connection and a second refusal before restoring writes.
 until_second=$((SECONDS+8))
 until [[ $(orders_sql "SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND usename='orders_app'") -gt 0 ]]; do
     [[ $(curl -sS --max-time 3 -o /dev/null -w '%{http_code}' "$ORDERS_ADMIN_URL/readyz") == 503 ]]
@@ -183,8 +172,6 @@ cp "$scratch/body" "$scratch/saved"
 compose stop -t 15 catalog
 [[ $(post "$SMOKE_KEY") == 201 ]]
 cmp "$scratch/body" "$scratch/saved"
-# An immediately unavailable peer and a DNS/connect deadline have distinct
-# public results. A different status or mismatched code must still fail.
 case $(post "$project-new") in
     503) jq -e '.code == "catalog_unavailable"' "$scratch/body" ;;
     504) jq -e '.code == "deadline_exceeded"' "$scratch/body" ;;
@@ -212,8 +199,6 @@ wait_lock() {
     done
 }
 orders_port() {
-    # Probe the listener directly from the Compose network. A host-side
-    # Docker proxy may still accept TCP after the service closes the socket.
     compose exec -T db env LC_ALL=C timeout 2 bash -c 'exec 3<>/dev/tcp/orders/8080'
 }
 test_shutdown() {
@@ -238,8 +223,6 @@ test_shutdown() {
     if [[ $scenario == drain ]]; then
         printf 'COMMIT;\n' >&3
     fi
-    # Bound the wait without sending another signal. For the forced case
-    # the transaction stays open until the service itself has exited.
     until_second=$((SECONDS+12))
     until [[ $(docker inspect --format '{{.State.Status}}' "$container") == exited ]]; do
         (( SECONDS < until_second )) || return 1
@@ -253,7 +236,6 @@ test_shutdown() {
         [[ $(docker inspect --format '{{.State.ExitCode}}' "$container") == 0 ]]
         echo "In-flight draft returned 201 after SIGTERM and listener closure."
     else
-        # Empty reply or connection reset, never a client-side timeout.
         if wait "$request"; then return 1; else
             case $? in 52|56) ;; *) cat "$scratch/post.err" >&2; return 1 ;; esac
         fi

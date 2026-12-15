@@ -66,16 +66,14 @@ func (x *GetProductRequest) GetProductId() string {
 }
 
 type GetProductResponse struct {
-	state     protoimpl.MessageState `protogen:"open.v1"`
-	ProductId string                 `protobuf:"bytes,1,opt,name=product_id,json=productId,proto3" json:"product_id,omitempty"`
-	Title     string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
-	// Required in successful replies, in kopecks. Zero is a valid price.
-	UnitPriceMinor *int64 `protobuf:"varint,3,opt,name=unit_price_minor,json=unitPriceMinor,proto3,oneof" json:"unit_price_minor,omitempty"`
-	Currency       string `protobuf:"bytes,4,opt,name=currency,proto3" json:"currency,omitempty"`
-	// Prefer this for display when nonempty. Keep title for existing readers.
-	DisplayTitle  *string `protobuf:"bytes,5,opt,name=display_title,json=displayTitle,proto3,oneof" json:"display_title,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	ProductId      string                 `protobuf:"bytes,1,opt,name=product_id,json=productId,proto3" json:"product_id,omitempty"`
+	Title          string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	UnitPriceMinor *int64                 `protobuf:"varint,3,opt,name=unit_price_minor,json=unitPriceMinor,proto3,oneof" json:"unit_price_minor,omitempty"`
+	Currency       string                 `protobuf:"bytes,4,opt,name=currency,proto3" json:"currency,omitempty"`
+	DisplayTitle   *string                `protobuf:"bytes,5,opt,name=display_title,json=displayTitle,proto3,oneof" json:"display_title,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *GetProductResponse) Reset() {

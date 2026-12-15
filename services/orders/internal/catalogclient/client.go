@@ -1,4 +1,3 @@
-// Package catalogclient converts Catalog v1 replies into validated order snapshots.
 package catalogclient
 
 import (
@@ -15,12 +14,10 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// ProductRPC is the Catalog v1 operation needed by Orders.
 type ProductRPC interface {
 	GetProduct(context.Context, *catalogv1.GetProductRequest, ...grpc.CallOption) (*catalogv1.GetProductResponse, error)
 }
 
-// Client looks up one published product per RPC and does not retry failures.
 type Client struct {
 	rpc     ProductRPC
 	timeout time.Duration
@@ -28,13 +25,10 @@ type Client struct {
 
 var _ orders.Catalog = (*Client)(nil)
 
-// New uses timeout as the upper bound per lookup. The caller owns the connection.
 func New(rpc ProductRPC, timeout time.Duration) *Client {
 	return &Client{rpc: rpc, timeout: timeout}
 }
 
-// GetProduct returns no usable snapshot on failure. A parent deadline reserves
-// half its remaining time, up to 100 ms, for the subsequent database write.
 func (c *Client) GetProduct(ctx context.Context, productID string) (orders.ItemSnapshot, error) {
 	if !orders.ValidProductID(productID) {
 		return orders.ItemSnapshot{}, orders.ErrInvalidRequest

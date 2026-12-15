@@ -13,15 +13,12 @@ import (
 	"time"
 )
 
-// Transport is implemented by *grpc.Server and the HTTP server below.
-// GracefulStop waits for handlers, Stop interrupts their connections.
 type Transport interface {
 	Serve(net.Listener) error
 	GracefulStop()
 	Stop()
 }
 
-// Listeners owns a public socket and a separate administrative HTTP server.
 type Listeners struct {
 	api, admin     net.Listener
 	health, public Transport
@@ -29,8 +26,6 @@ type Listeners struct {
 	serving        sync.WaitGroup
 }
 
-// Listen checks this service's schema before binding either socket. Call Serve
-// once on success, then Drain to join both serving goroutines.
 func Listen(startup context.Context, addr, adminAddr string, public Transport, check func(context.Context) error) (*Listeners, error) {
 	if err := check(startup); err != nil {
 		return nil, errors.New("service readiness check failed")
@@ -73,8 +68,6 @@ type httpTransport struct {
 	active    sync.WaitGroup
 }
 
-// NewHTTP sets finite header, body, response and idle budgets. net/http's raw
-// diagnostics can contain request data or panic values, so never forward them.
 func NewHTTP(handler http.Handler, timeout time.Duration) Transport {
 	s := &httpTransport{Server: &http.Server{
 		ReadHeaderTimeout: min(2*time.Second, timeout),
@@ -106,12 +99,12 @@ func (s *httpTransport) GracefulStop() {
 	s.interrupt = cancel
 	s.mu.Unlock()
 	_ = s.Shutdown(ctx)
-	// Close can unblock Shutdown while canceled handlers are still returning.
+
 	s.active.Wait()
 }
 
 func (s *httpTransport) Stop() {
-	// Closing sockets alone does not interrupt Shutdown's polling timer.
+
 	s.mu.Lock()
 	if s.interrupt != nil {
 		s.interrupt()
@@ -120,8 +113,6 @@ func (s *httpTransport) Stop() {
 	_ = s.Close()
 }
 
-// Serve stops waiting on cancellation or either listener failing. Request
-// contexts are independent so the signal does not interrupt accepted work.
 func (l *Listeners) Serve(ctx context.Context) error {
 	failed := make(chan error, 2)
 	l.serving.Go(func() {
@@ -142,9 +133,6 @@ func (l *Listeners) Serve(ctx context.Context) error {
 	}
 }
 
-// Drain closes admission and waits for active handlers. On a slow drain, force
-// closes transports while the remaining fifth of the budget is used to join
-// handlers and release dependencies. Must run inside Shutdown.
 func (l *Listeners) Drain(ctx context.Context) error {
 	end, _ := ctx.Deadline()
 	var wg sync.WaitGroup
@@ -165,9 +153,6 @@ func (l *Listeners) Drain(ctx context.Context) error {
 	}
 }
 
-// Shutdown bounds the entire process teardown, including calls such as
-// pgxpool.Close that wait for every lease and cannot take a context.
-// On deadline, main must exit immediately. Cleanup may still be running.
 func Shutdown(timeout time.Duration, cleanup func(context.Context) error) error {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()

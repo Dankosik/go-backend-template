@@ -1,11 +1,26 @@
-# Телеметрия
+# Telemetry
 
-Вызовите `Start` один раз до создания обработчиков `otelhttp` и обработчиков статистики `otelgrpc`. Передавайте контекст запроса в RPC и в `InfoContext` или `ErrorContext`. После завершения активных запросов один раз вызовите возвращённую функцию остановки с оставшимся временем на завершение процесса. При запуске соединение с коллектором не требуется. Сбой экспорта не снимает готовность сервиса. Остановка экспорта занимает не более пяти секунд и подчиняется более короткому сроку вызывающего кода. Неотправленная телеметрия может потеряться.
+## Wiring and lifecycle
 
-Оператор задаёт базовый URL коллектора OTLP/HTTP в `OTEL_EXPORTER_OTLP_ENDPOINT`. Например, при `http://localhost:4318` трассы отправляются на `/v1/traces`, метрики на `/v1/metrics`. Вне локального окружения используйте HTTPS с доверенным сертификатом сервера. При пустом адресе контекст трассировки и связь с журналом сохраняются без экспорта. Между сервисами передаётся W3C Trace Context. Baggage не передаётся. По умолчанию выборка учитывает решение родительского участка трассы. Для изменения используйте настройки SDK `OTEL_TRACES_SAMPLER` и `OTEL_TRACES_SAMPLER_ARG`.
+1. For JSON logging alone, use [logging.Logger](../logging/logger.go). It works without the SDK or a collector. Pass the request context to RPCs and `InfoContext` or `ErrorContext`. An active span supplies `trace_id` and `span_id`.
+2. For traces and metrics, read the endpoint with `server.CollectorEndpoint`. Call `observe.Start` once before creating `otelhttp` and `otelgrpc` handlers. An empty endpoint keeps trace correlation and disables export.
+3. With export enabled and a single process-lifetime pool, call [pgmetrics.Record](../pgmetrics/pool.go) once after `pg.Open` or `pg.OpenVerified` succeeds. It uses `otelpgx.RecordStats` without tracing SQL. The meter provider retains the observer until shutdown. Do not register rotating pools.
+4. Drain requests, then close clients and the pool. Call the stop function returned by `observe.Start` once with a fresh context bounded by the remaining shutdown budget. Final export gets at most five seconds within that budget. Unsent data may be lost.
 
-Используйте постоянные имена событий в сообщениях журнала. Поля `service`, `version`, метаданные ресурса и средств инструментирования должны содержать только публичные сведения из доверенного источника. Не подставляйте в текст сообщения ошибки и данные запроса. Для записи доступны `status` (целый HTTP-код от 100 до 599) и `duration` (неотрицательное `time.Duration`). Остальные переданные атрибуты и группы отбрасываются. `trace_id` и `span_id` берутся из активного контекста.
+Set `OTEL_EXPORTER_OTLP_ENDPOINT` to a trusted OTLP/HTTP base URL without credentials, query or fragment. Exporters append `/v1/traces` and `/v1/metrics` to the path. HTTPS is required outside local mode. Startup does not require a collector connection. Export failure alone does not affect readiness.
 
-Подробный отладочный вывод локального коллектора предназначен для синтетических данных. Возьмите `trace_id` из JSON-журнала и найдите его в выводе коллектора. По ID родительских участков свяжите HTTP-сервер Orders, RPC-клиент Orders и RPC-сервер Catalog. Ресурс указывает сервис, область инструментирования — транспорт. У экспортируемых участков трассы сохраняются время, тип и статус выполнения. Исходные URL, имена методов и тексты ошибок в экспорт не попадают.
+## Data boundaries
 
-Гистограммы `http.server.request.duration`, `rpc.client.call.duration` и `rpc.server.call.duration` показывают число и длительность вызовов. Для разбора ошибок используйте метки `http.response.status_code` и `rpc.status_code`. Идентификаторы запросов и ключи идемпотентности в метки не попадают. Экспорт exemplars отключён.
+The logger preserves message text. Use fixed event names and keep request data and raw errors out of messages. Only top-level `status` (integer HTTP code 100–599) and `duration` (nonnegative `time.Duration`) are accepted from caller attributes. Other attributes and groups are dropped.
+
+Operators and developers control the service name, `SERVICE_VERSION`, instrumentation names and metadata. Use public values only. Exported OTLP resources contain only `service.name` and `service.version`. Extra fields from `OTEL_RESOURCE_ATTRIBUTES` are discarded.
+
+W3C Trace Context propagates between services, including `tracestate`. Baggage does not propagate. The exporter strips `tracestate` from OTLP spans. Decide separately which incoming context to accept and forward at trust boundaries. Sampling follows the parent's decision by default. Configure sampling through `OTEL_TRACES_SAMPLER` and `OTEL_TRACES_SAMPLER_ARG`.
+
+## Reading the signals
+
+Use synthetic data with the verbose [local collector](../../../docs/operations.md). Find the JSON log's `trace_id` and follow parent span IDs from the Orders HTTP server to its RPC client and the Catalog RPC server. Exported spans retain timing, kind and status. Raw URLs, method names and error descriptions are omitted.
+
+The `http.server.request.duration`, `rpc.client.call.duration` and `rpc.server.call.duration` histograms show counts and latency. Group by `http.response.status_code` or `rpc.status_code`. Request IDs and idempotency keys stay out of labels. Exemplars are disabled.
+
+Pool metrics have no pool, host or database labels. Compare `pgxpool.acquired_connections` with `pgxpool.max_connections`. The cumulative `pgxpool.empty_acquire_wait_time` measures nanoseconds spent waiting on successful acquisitions. Check `pgxpool.canceled_acquires` separately for cancellations, including timeouts.

@@ -55,8 +55,6 @@ func TestReadyFollowsSessionWriteMode(t *testing.T) {
 	}
 }
 
-// EXPLAIN accepts DEFERRABLE UNIQUE even though ON CONFLICT cannot use it.
-// Check the migrated key itself alongside the real writes in the replay tests.
 func TestDraftConflictArbiter(t *testing.T) {
 	ctx := pgtest.Context(t)
 	pool := pgtest.OpenPool(t, ctx, pgtest.Config(t, "ORDERS_DATABASE_URL"))

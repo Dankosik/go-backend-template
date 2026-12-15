@@ -17,8 +17,6 @@ import (
 	"example.com/shop/services/orders/internal/postgres"
 )
 
-// The database really commits. Only the transport failure is injected: throw
-// away the response bytes before pgx's protocol decoder can acknowledge COMMIT.
 type lostCommitReply struct{ armed atomic.Bool }
 
 func (f *lostCommitReply) TraceQueryStart(ctx context.Context, _ *pgx.Conn, q pgx.TraceQueryStartData) context.Context {

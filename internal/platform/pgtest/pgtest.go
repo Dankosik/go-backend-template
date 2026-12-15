@@ -1,6 +1,5 @@
 //go:build integration
 
-// Package pgtest supports PostgreSQL integration tests.
 package pgtest
 
 import (
@@ -14,7 +13,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// Config reads a database URL from the named environment variable without logging it.
 func Config(t testing.TB, name string) *pgxpool.Config {
 	t.Helper()
 	url := os.Getenv(name)
@@ -28,7 +26,6 @@ func Config(t testing.TB, name string) *pgxpool.Config {
 	return config
 }
 
-// Context bounds database work to 15 seconds or the end of the test.
 func Context(t testing.TB) context.Context {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
@@ -36,7 +33,6 @@ func Context(t testing.TB) context.Context {
 	return ctx
 }
 
-// OpenPool verifies connectivity and closes the pool at test cleanup.
 func OpenPool(t testing.TB, ctx context.Context, config *pgxpool.Config) *pgxpool.Pool {
 	t.Helper()
 	pool, err := pgxpool.NewWithConfig(ctx, config)
@@ -50,7 +46,6 @@ func OpenPool(t testing.TB, ctx context.Context, config *pgxpool.Config) *pgxpoo
 	return pool
 }
 
-// RequireDenied checks that PostgreSQL refused the operation for lack of privilege.
 func RequireDenied(t testing.TB, err error) {
 	t.Helper()
 	var pgErr *pgconn.PgError

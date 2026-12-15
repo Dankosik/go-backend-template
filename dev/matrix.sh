@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Build the actual baseline, never regenerate its client with candidate tools.
 set -euo pipefail
 source dev/service.sh
 base=$(git rev-parse --verify --end-of-options "$1^{commit}")

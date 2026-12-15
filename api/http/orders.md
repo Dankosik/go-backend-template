@@ -1,6 +1,6 @@
-# Создание черновика заказа
+# Create an order draft
 
-`POST /orders` создаёт черновик на одну единицу опубликованного товара. В черновике сохраняются название и цена на момент оформления. Операция не резервирует товар, не списывает деньги и не фиксирует цену будущей покупки.
+`POST /orders` saves a snapshot of one published product. The price and title describe the item when the draft was created. Creating a draft does not reserve stock, charge the buyer or guarantee a future checkout price.
 
 ```http
 POST /orders HTTP/1.1
@@ -10,50 +10,52 @@ Idempotency-Key: demo-order-001
 {"product_id":"p1","expected_price_minor":1250,"currency":"RUB"}
 ```
 
-В локальном профиле сервер сам выбирает единственного тестового покупателя. Заголовки и параметры URL не позволяют сменить покупателя. Поле `buyer_id` в теле запроса запрещено. Во внешнем окружении до открытия маршрута нужны аутентификация и проверка прав покупателя.
+The local profile uses one server-selected buyer. Neither headers nor query parameters can select a different buyer. A `buyer_id` body field is rejected. Before serving real users, [authenticate and authorize](../../SECURITY.md) every operation, including replays.
 
-Передайте ровно один заголовок `Idempotency-Key`. Для ключа и `product_id` допустимы от 1 до 128 символов из набора `[A-Za-z0-9._-]`. Регистр имеет значение. Тело запроса должно содержать один JSON-объект в UTF-8 размером до 16 384 байт включительно с учётом пробельных символов. Укажите `application/json`, при желании с параметром `charset=utf-8`. Сжатие не поддерживается.
+## Request
 
-Все три поля обязательны. Имена чувствительны к регистру. Сервер отклоняет неизвестные и повторяющиеся поля, некорректный Unicode и любые данные после объекта, кроме пробельных символов JSON.
+- Send exactly one `Idempotency-Key` header. The key and `product_id` each contain 1–128 case-sensitive ASCII letters, digits, periods, underscores or hyphens.
+- Send one UTF-8 JSON object up to 16,384 bytes including whitespace. Use `application/json`, optionally with `charset=utf-8`, without compression.
+- All three fields are required. Names are case-sensitive. Unknown fields, duplicate names, malformed Unicode and trailing content other than JSON whitespace are rejected.
+- `expected_price_minor` is a JSON integer between 0 and 9223372036854775807 in minor units. Send an explicit zero for a free product. Missing, null, quoted, fractional and exponent forms are invalid.
+- `currency` is three uppercase ASCII letters. Catalog currently quotes RUB in kopecks. A different well-formed currency yields `409 price_changed` on a new draft.
 
-`expected_price_minor` — целое число от 0 до 9223372036854775807 в минимальных единицах валюты (для RUB в копейках). Бесплатный товар требует явного нуля. Пропущенное поле, `null`, строка, дробная и экспоненциальная запись недопустимы. Код `currency` состоит из трёх прописных латинских букв. В v1 Catalog возвращает цены в `RUB`. Другая корректно указанная валюта приведёт к `409 price_changed` при создании нового черновика.
+## Confirmation and replay
 
-## Успешный ответ и повтор
-
-После подтверждения записи Orders возвращает `201 Created` с заголовками `Content-Type: application/json` и `Cache-Control: no-store`. Пример для локальных данных после `just seed` (ID условный).
+After a confirmed write, Orders returns `201 Created`, `Content-Type: application/json` and `Cache-Control: no-store`. The sample uses the local fixture after `just seed` with an illustrative ID.
 
 ```json
-{"id":"ord_01","status":"draft","item":{"product_id":"p1","title":"Чай 100 г","unit_price_minor":1250,"currency":"RUB"}}
+{"id":"ord_01","status":"draft","item":{"product_id":"p1","title":"Tea 100 g","unit_price_minor":1250,"currency":"RUB"}}
 ```
 
-Для нового черновика Orders берёт `display_title` из ответа Catalog. Если поле отсутствует или пусто, используется `title` (у `p1` это «Чай»). При повторе для того же покупателя, ключа и значений трёх полей Orders возвращает исходные `201`, ID и снимок из своей БД. Порядок полей JSON, изменения товара и доступность Catalog на повтор не влияют.
+For new drafts Orders prefers a nonempty `display_title` and falls back to `title`. Replaying a confirmed draft for the same buyer, key, product, price and currency returns the original `201`, ID and snapshot even if Catalog changes or goes offline. Parameter order and insignificant JSON whitespace do not matter.
 
-При конкурентных одинаковых запросах и стабильной цене оба запроса могут обратиться в Catalog. Если оба завершились успешно, ID один и в БД одна запись. Обработчик не кеширует ответы. Ключ закреплён за черновиком на весь срок его хранения. В v1 черновики не удаляются.
+Concurrent requests can both reach Catalog before a draft is visible. The database enforces a single winner. A conflicting request cannot replace it. The key remains bound to that buyer and operation for the lifetime of the draft. This example never deletes drafts.
 
-## Ошибки и восстановление
+## Failures and recovery
 
-Ошибки приложения имеют формат `application/problem+json` по [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) и заголовок `Cache-Control: no-store`. Клиент выбирает действие по стабильному полю `code`. Текст `detail` предназначен для человека.
+Errors use [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) `application/problem+json` with `Cache-Control: no-store`. Branch on the stable `code` rather than the human-readable detail.
 
 ```json
 {"type":"about:blank","title":"Service Unavailable","status":503,"code":"outcome_unknown","detail":"The draft may already exist. Retry the same request with the same Idempotency-Key."}
 ```
 
-| HTTP | `code` | Что произошло и что делать |
+| Status | Code | Meaning or action |
 |---|---|---|
-| 400 | `invalid_request` | Проверьте ключ, JSON и обязательные поля. |
-| 404 | `not_found` | Проверьте путь `/orders`. |
-| 404 | `product_not_found` | Товар скрыт или не существует. |
-| 405 | `method_not_allowed` | Используйте `POST`. В ответе есть `Allow: POST`. |
-| 408 | `request_timeout` | Сервер не успел получить всё тело запроса за отведённое время. |
-| 409 | `idempotency_conflict` | У покупателя уже есть черновик с этим ключом и другими параметрами. Он не изменился. Возьмите новый ключ только для нового заказа. |
-| 409 | `price_changed` | Цена или валюта отличается от ожидаемой. Черновик не создан. Получите подтверждение покупателя перед отправкой новых параметров. |
-| 413 | `body_too_large` | Тело запроса превышает 16 КиБ. |
-| 415 | `unsupported_media_type` | Отправьте несжатый JSON в UTF-8 с типом `application/json`. |
-| 500 | `internal_error` | Непредвиденная ошибка сервера. Для повтора сохраните ключ и параметры. |
-| 502 | `invalid_catalog_reply` | Catalog вернул некорректный снимок. Попытка не привела к записи. |
-| 503 | `catalog_unavailable` | Catalog не смог ответить. До записи дело не дошло. |
-| 503 | `request_canceled` | Операция отменена. Если клиент отключился, он может не получить ответ. |
-| 503 | `outcome_unknown` | Orders не получил подтверждение фиксации от БД. Черновик может уже существовать. Повторите запрос с тем же ключом и параметрами. |
-| 504 | `deadline_exceeded` | Отведённое на операцию время истекло. Для повтора сохраните ключ и параметры. |
+| 400 | `invalid_request` | Correct the key, JSON or required fields. |
+| 404 | `not_found` | The path is not `/orders`. |
+| 404 | `product_not_found` | No published product has this ID. |
+| 405 | `method_not_allowed` | Use POST. The response includes `Allow: POST`. |
+| 408 | `request_timeout` | The request body did not arrive within its budget. |
+| 409 | `idempotency_conflict` | This buyer already used that key with different inputs. Use a fresh key only for a new intended operation. |
+| 409 | `price_changed` | The current price or currency differs. Reconfirm before submitting changes. |
+| 413 | `body_too_large` | The body exceeds 16 KiB. |
+| 415 | `unsupported_media_type` | Send uncompressed UTF-8 JSON. |
+| 500 | `internal_error` | Unexpected server failure. Reuse the same key and input if retrying. |
+| 502 | `invalid_catalog_reply` | Invalid product snapshot. Insertion was not attempted. |
+| 503 | `catalog_unavailable` | The lookup failed before insertion. |
+| 503 | `request_canceled` | Work was canceled. A disconnected client may not receive a response. |
+| 503 | `outcome_unknown` | Storage did not confirm the commit. The draft may already exist. |
+| 504 | `deadline_exceeded` | The operation exceeded its time budget. |
 
-HTTP-ответ может оборваться и после того, как БД подтвердила запись. Действие клиента то же, что при `outcome_unknown`. Повторите исходный запрос от того же покупателя с тем же ключом. Обработчик не вызывает `Create` повторно для восстановления ответа. В ошибках клиенту не передаются диагностические данные зависимостей и учётные данные запроса.
+A dropped HTTP response can occur after Orders received confirmation from storage. In either case, recover by repeating the same parameters with **the same buyer and key**. Orders never re-executes the write just to resend an HTTP response.

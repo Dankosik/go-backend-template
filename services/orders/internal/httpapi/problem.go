@@ -21,7 +21,7 @@ func bodyTooLarge(ctx context.Context, w http.ResponseWriter) {
 
 func serviceError(ctx context.Context, w http.ResponseWriter, err error) {
 	switch {
-	case errors.Is(err, orders.ErrOutcomeUnknown): // Takes priority over the underlying timeout.
+	case errors.Is(err, orders.ErrOutcomeUnknown):
 		problem(ctx, w, 503, "outcome_unknown", "The draft may already exist. Retry the same request with the same Idempotency-Key.")
 	case errors.Is(err, orders.ErrInvalidRequest):
 		invalidRequest(ctx, w)
@@ -44,7 +44,6 @@ func serviceError(ctx context.Context, w http.ResponseWriter, err error) {
 	}
 }
 
-// code is a fixed public event name. Keep request data and error text out of logs.
 func problem(ctx context.Context, w http.ResponseWriter, status int, code, detail string) {
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(status)

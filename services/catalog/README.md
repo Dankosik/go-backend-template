@@ -1,21 +1,23 @@
 # Catalog
 
-Владеет данными о товарах и [схемой gRPC](../../api/proto/shop/catalog/v1/catalog.proto). Метод `shop.catalog.v1.CatalogService/GetProduct` читает только опубликованные товары. Отсутствующий и скрытый товар дают одинаковый `NOT_FOUND`. Пустой или некорректный ID даёт `INVALID_ARGUMENT`. Цена в копейках, ноль допустим. Поле `title` сохраняется для старых клиентов. `display_title` передаётся при наличии.
+Catalog owns product data and the [gRPC schema](../../api/proto/shop/catalog/v1/catalog.proto). `shop.catalog.v1.CatalogService/GetProduct` reads published products only. Hidden and missing products both return `NOT_FOUND`. Invalid or empty IDs return `INVALID_ARGUMENT`. Prices are in kopecks and may be zero. Catalog retains `title` for older clients and sends `display_title` when available.
 
-Для локального запуска достаточно `just up`, `just migrate catalog`, `just seed`, `just run catalog`. БД catalog, роль `catalog_app` имеет SELECT на `public.products`. Мигратор `catalog_migrator` выполняет DDL отдельно. Перед обновлением до версии с `display_title` примените миграцию 00002. Прежняя версия может работать с расширенной схемой.
+Run `just up`, `just migrate catalog`, `just seed` and `just run catalog`. The `catalog_app` role has SELECT on `public.products` in the catalog database. A separate `catalog_migrator` role performs DDL. Since v1.0.0, Catalog has required revision 2 with `display_title`. At startup and on `/readyz`, Catalog checks column access with `LIMIT 0`.
 
-У процесса `GRPC_ADDR=127.0.0.1:9090` и `ADMIN_ADDR=127.0.0.1:8081`. Входящий RPC ограничен двумя секундами и 64 КиБ на сообщение. В режиме `APP_ENV=production` нужны проверяемый TLS PostgreSQL, доверенный клиентский сертификат, собственный сертификат сервера и HTTPS для включённого OTLP. Доверенный CA должен быть выделен авторизованным клиентам этого сервиса. Внешнюю политику доступа определяет продукт.
+The defaults are `GRPC_ADDR=127.0.0.1:9090` and `ADMIN_ADDR=127.0.0.1:8081`. RPC handling has a two-second budget and a 64 KiB message limit. With `APP_ENV=production`, Catalog requires verified TLS for every PostgreSQL target, including fallbacks, mTLS for gRPC and HTTPS for enabled OTLP export.
 
-## Общие настройки обоих процессов
+With mTLS, Catalog presents a server certificate and requires a valid client certificate from a trusted issuer. Dedicate that CA to approved clients. Chain validation alone does not restrict access to a particular client name. The product owns operation-level authorization.
 
-| Переменная | Значение или требование |
+## Settings shared by Catalog and Orders
+
+| Variable | Requirement or default |
 |---|---|
-| `APP_ENV` | Обязательный профиль. `local` для примера |
-| `DATABASE_URL` | DSN своей БД с правами приложения |
-| `DB_MAX_CONNS` | 10 по умолчанию, от 1 до 1024. Для ограниченного времени запуска параметры DSN `pool_min_conns` и `pool_min_idle_conns` должны быть нулевыми |
-| `LOG_LEVEL`, `SERVICE_VERSION` | `info`, `dev` |
-| `STARTUP_TIMEOUT`, `SHUTDOWN_TIMEOUT` | 5s, 10s. Положительные длительности до 5m |
-| `TLS_CA_FILE`, `TLS_CERT_FILE`, `TLS_KEY_FILE` | Все три пути для mTLS gRPC. Только локально можно не задавать все три |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | Базовый URL OTLP/HTTP. Пустое значение отключает экспорт |
+| `APP_ENV` | Required. Use `local` for the demo. Only Catalog supports `production`. |
+| `DATABASE_URL` | Service-specific DSN with application privileges. |
+| `DB_MAX_CONNS` | Default 10, range 1–1024. Keep DSN options `pool_min_conns` and `pool_min_idle_conns` at zero for bounded startup. |
+| `LOG_LEVEL`, `SERVICE_VERSION` | Default to `info` and `dev`. Version appears in logs and telemetry. |
+| `STARTUP_TIMEOUT`, `SHUTDOWN_TIMEOUT` | Default to 5s and 10s. Positive durations up to 5m. |
+| `TLS_CA_FILE`, `TLS_CERT_FILE`, `TLS_KEY_FILE` | Supply all three paths for gRPC mTLS. Only local mode permits omitting all three. |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | Base OTLP/HTTP URL. An empty value disables export and pool metric registration. |
 
-Доступность БД контролирует `/readyz`. Для диагностики проверьте гистограмму `rpc.server.call.duration` и статус RPC. Тесты запускаются командами `just test catalog` и `just integration`.
+Check `rpc.server.call.duration`, RPC status and [pool metrics](../../internal/platform/observe/README.md) when diagnosing failures. Run `just test catalog` and `just integration` for verification.

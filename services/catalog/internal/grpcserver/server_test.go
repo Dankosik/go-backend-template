@@ -39,10 +39,10 @@ func TestPublishedProduct(t *testing.T) {
 				if !ok || !end.Equal(want) || key != id || len(metadata.ValueFromIncomingContext(got, "marker")) != 1 {
 					t.Fatalf("lookup lost request ID, deadline or metadata")
 				}
-				return catalog.Product{ProductID: id, Title: "Чай", UnitPriceMinor: price, Currency: "RUB"}, nil
+				return catalog.Product{ProductID: id, Title: "Tea", UnitPriceMinor: price, Currency: "RUB"}, nil
 			}))
 			got, err := srv.GetProduct(ctx, &catalogv1.GetProductRequest{ProductId: id})
-			if err != nil || got.GetProductId() != id || got.GetTitle() != "Чай" || got.GetCurrency() != "RUB" || got.UnitPriceMinor == nil || got.GetUnitPriceMinor() != price {
+			if err != nil || got.GetProductId() != id || got.GetTitle() != "Tea" || got.GetCurrency() != "RUB" || got.UnitPriceMinor == nil || got.GetUnitPriceMinor() != price {
 				t.Fatalf("reply = %v, %v", got, err)
 			}
 		})
@@ -50,12 +50,12 @@ func TestPublishedProduct(t *testing.T) {
 }
 
 func TestDisplayTitlePresence(t *testing.T) {
-	for _, title := range []string{"", "Чай 100 г"} {
+	for _, title := range []string{"", "Tea 100 g"} {
 		srv := grpcserver.New(lookupFunc(func(context.Context, string) (catalog.Product, error) {
-			return catalog.Product{ProductID: "p1", Title: "Чай", DisplayTitle: title, Currency: "RUB"}, nil
+			return catalog.Product{ProductID: "p1", Title: "Tea", DisplayTitle: title, Currency: "RUB"}, nil
 		}))
 		got, err := srv.GetProduct(t.Context(), &catalogv1.GetProductRequest{ProductId: "p1"})
-		if err != nil || got.GetTitle() != "Чай" || got.GetDisplayTitle() != title || (got.DisplayTitle == nil) != (title == "") {
+		if err != nil || got.GetTitle() != "Tea" || got.GetDisplayTitle() != title || (got.DisplayTitle == nil) != (title == "") {
 			t.Fatalf("display title %q: got %v, error %v", title, got, err)
 		}
 	}
@@ -66,7 +66,7 @@ func TestInvalidRequestNeverLooksUp(t *testing.T) {
 		t.Fatal("unexpected lookup")
 		return catalog.Product{}, nil
 	}))
-	for _, req := range []*catalogv1.GetProductRequest{nil, {}, {ProductId: "p 1"}, {ProductId: "p/1"}, {ProductId: "p\n"}, {ProductId: "чай"}, {ProductId: strings.Repeat("p", 129)}} {
+	for _, req := range []*catalogv1.GetProductRequest{nil, {}, {ProductId: "p 1"}, {ProductId: "p/1"}, {ProductId: "p\n"}, {ProductId: "caf\u00e9"}, {ProductId: strings.Repeat("p", 129)}} {
 		got, err := srv.GetProduct(t.Context(), req)
 		if got != nil || status.Code(err) != codes.InvalidArgument {
 			t.Errorf("request %v: reply = %v, %v", req, got, err)

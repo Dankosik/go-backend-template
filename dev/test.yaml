@@ -1,4 +1,3 @@
-# Overlay for dev/test-stack.sh, which provides a dedicated ephemeral CA.
 services:
   catalog:
     image: ${CATALOG_IMAGE:-shop-catalog:local}

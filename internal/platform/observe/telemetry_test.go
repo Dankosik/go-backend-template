@@ -86,7 +86,7 @@ func TestExportDisabled(t *testing.T) {
 
 func TestTransportTelemetry(t *testing.T) {
 	t.Setenv("OTEL_RESOURCE_ATTRIBUTES", "untrusted.marker="+canary)
-	// Inspect the same OTLP payloads that the collector's debug exporter sees.
+
 	traces, metrics := make(chan []byte, 4), make(chan []byte, 4)
 	receiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, err := io.ReadAll(r.Body)
@@ -243,8 +243,7 @@ func TestTransportTelemetry(t *testing.T) {
 }
 
 func TestCanceledShutdownStopsExportWorkers(t *testing.T) {
-	// With no spans or measurements, shutdown requires no network I/O.
-	// synctest checks that the background workers exit even on cancellation.
+
 	synctest.Test(t, func(t *testing.T) {
 		stop, err := observe.Start(t.Context(), "orders", "v1", "http://127.0.0.1:0")
 		if err != nil {

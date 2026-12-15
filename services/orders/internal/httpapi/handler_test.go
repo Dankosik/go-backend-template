@@ -80,10 +80,10 @@ func TestCreate(t *testing.T) {
 		if key != (orders.RequestKey{BuyerID: "buyer-A", Key: "demo-001"}) || in != (orders.CreateInput{ProductID: "p1", ExpectedPriceMinor: 0, Currency: "RUB"}) {
 			t.Fatalf("Create got %+v, %+v", key, in)
 		}
-		return orders.Draft{ID: "ord_a", Status: "draft", Item: orders.ItemSnapshot{ProductID: "p1", Title: "Чай", Currency: "RUB"}}, nil
+		return orders.Draft{ID: "ord_a", Status: "draft", Item: orders.ItemSnapshot{ProductID: "p1", Title: "Tea", Currency: "RUB"}}, nil
 	}), "buyer-A", time.Hour)
 	for _, encoding := range []string{"", "Identity"} {
-		// The limit is inclusive and counts even trailing whitespace.
+
 		r := request(validBody + strings.Repeat(" ", 16384-len(validBody))).WithContext(parent)
 		r.Header.Set("Content-Type", "application/json; charset=UTF-8")
 		if encoding != "" {
@@ -98,7 +98,7 @@ func TestCreate(t *testing.T) {
 		if res.StatusCode != 201 || res.Header.Get("Content-Type") != "application/json" || res.Header.Get("Cache-Control") != "no-store" {
 			t.Fatalf("got %d, %v: %s", res.StatusCode, res.Header, w.Body)
 		}
-		want := `{"id":"ord_a","item":{"currency":"RUB","product_id":"p1","title":"Чай","unit_price_minor":0},"status":"draft"}`
+		want := `{"id":"ord_a","item":{"currency":"RUB","product_id":"p1","title":"Tea","unit_price_minor":0},"status":"draft"}`
 		got := jsontext.Value(w.Body.Bytes())
 		if err := got.Canonicalize(); err != nil || string(got) != want {
 			t.Errorf("unexpected draft: %s", w.Body)
@@ -307,7 +307,7 @@ func TestSlowBodyOverHTTP(t *testing.T) {
 	if err := conn.SetDeadline(time.Now().Add(4 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	// Never send the last byte. A context timer alone cannot unblock Read.
+
 	if _, err := io.WriteString(conn, "POST /orders HTTP/1.1\r\nHost: local\r\nContent-Type: application/json\r\nIdempotency-Key: slow\r\nContent-Length: 2\r\n\r\n{"); err != nil {
 		t.Fatal(err)
 	}
@@ -322,7 +322,6 @@ func TestSlowBodyOverHTTP(t *testing.T) {
 	}
 }
 
-// brokenReply simulates delivery failure after the service has confirmed a draft.
 type brokenReply struct {
 	*httptest.ResponseRecorder
 	writes int
