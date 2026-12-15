@@ -1,0 +1,126 @@
+//go:build smoke
+
+package smoke_test
+
+import (
+	"bytes"
+	"encoding/binary"
+	"encoding/hex"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	metrics "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
+	traces "go.opentelemetry.io/proto/otlp/collector/trace/v1"
+	resource "go.opentelemetry.io/proto/otlp/resource/v1"
+	trace "go.opentelemetry.io/proto/otlp/trace/v1"
+	"google.golang.org/protobuf/proto"
+)
+
+func readBatches(t *testing.T, name string, batch proto.Message, check func()) {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(required(t, "SMOKE_STATE"), "otlp", name+".pb"))
+	if err != nil || len(data) == 0 {
+		t.Fatalf("no %s from Collector: %v", name, err)
+	}
+	if bytes.Contains(data, []byte(required(t, "SMOKE_MARKER"))) {
+		t.Fatalf("private marker in %s", name)
+	}
+	for len(data) > 0 {
+		if len(data) < 4 {
+			t.Fatalf("incomplete %s frame header", name)
+		}
+		n := binary.BigEndian.Uint32(data)
+		data = data[4:]
+		if uint64(n) > uint64(len(data)) || proto.Unmarshal(data[:n], batch) != nil {
+			t.Fatalf("invalid %s frame", name)
+		}
+		check()
+		data = data[n:]
+	}
+}
+
+func serviceName(t *testing.T, res *resource.Resource) string {
+	t.Helper()
+	var name, instance string
+	for _, a := range res.GetAttributes() {
+		switch a.Key {
+		case "service.name":
+			name = a.Value.GetStringValue()
+		case "service.instance.id":
+			instance = a.Value.GetStringValue()
+		}
+	}
+	if (name != "catalog" && name != "orders") || instance != name+"-smoke" {
+		t.Fatal("unexpected OTLP service identity")
+	}
+	return name
+}
+
+func checkTelemetry(t *testing.T) {
+	id := required(t, "SMOKE_TRACE")
+	spans := make(map[string]*trace.Span)
+	var batch traces.ExportTraceServiceRequest
+	readBatches(t, "traces", &batch, func() {
+		for _, rs := range batch.ResourceSpans {
+			service := serviceName(t, rs.Resource)
+			for _, scope := range rs.ScopeSpans {
+				for _, span := range scope.Spans {
+					if hex.EncodeToString(span.TraceId) != id {
+						continue
+					}
+					key := service + "/" + span.Kind.String()
+					if spans[key] != nil || len(span.SpanId) != 8 {
+						t.Fatalf("unexpected span for %s", key)
+					}
+					spans[key] = span
+				}
+			}
+		}
+	})
+	parent := "0011223344556677"
+	for _, key := range []string{"orders/SPAN_KIND_SERVER", "orders/SPAN_KIND_CLIENT", "catalog/SPAN_KIND_SERVER"} {
+		s := spans[key]
+		if s == nil || hex.EncodeToString(s.ParentSpanId) != parent {
+			t.Fatalf("missing or unlinked span for %s", key)
+		}
+		parent = hex.EncodeToString(s.SpanId)
+	}
+	if len(spans) != 3 {
+		t.Fatalf("expected three spans, got %d", len(spans))
+	}
+
+	seen := map[string]bool{}
+	var signals metrics.ExportMetricsServiceRequest
+	readBatches(t, "metrics", &signals, func() {
+		for _, rm := range signals.ResourceMetrics {
+			service := serviceName(t, rm.Resource)
+			for _, scope := range rm.ScopeMetrics {
+				for _, m := range scope.Metrics {
+					key := service + "/" + m.Name
+					if strings.HasPrefix(m.Name, "pgxpool.") {
+						if len(m.GetSum().GetDataPoints())+len(m.GetGauge().GetDataPoints()) > 0 {
+							seen[key] = true
+						}
+						continue
+					}
+					for _, point := range m.GetHistogram().GetDataPoints() {
+						if point.Count > 0 {
+							seen[key] = true
+						}
+					}
+				}
+			}
+		}
+	})
+	for _, want := range []string{
+		"orders/http.server.request.duration", "orders/rpc.client.call.duration", "catalog/rpc.server.call.duration",
+		"orders/pgxpool.max_connections", "orders/pgxpool.canceled_acquires",
+		"catalog/pgxpool.max_connections", "catalog/pgxpool.canceled_acquires",
+	} {
+		if !seen[want] {
+			t.Errorf("missing metric data for %s", want)
+		}
+	}
+}
