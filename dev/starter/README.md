@@ -1,5 +1,7 @@
 # HTTP services
 
+For updates, review `TEMPLATE_REVISION` and run `just upgrade-project /path/to/this/project <original-service>` from the new trusted template checkout. Review the three-way merge and test the patch on a branch before accepting the new revision. Port applicable starter changes to additional services separately.
+
 The primary command lives under `services/<name>/cmd/<name>`. For an extra command add `services/<name>/cmd/<binary>` with a main package and its own `smoke.sh`. Pass the binary as the second argument to `just build`, `just image` or `just run`. Extra outputs use `<name>.<binary>`.
 
 Before deploying, use `docs/runtime.md` to size each service and record its resource budget and rollback configuration.

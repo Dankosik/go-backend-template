@@ -24,4 +24,12 @@ For a supported API, preserve published import paths or coordinate a client migr
 
 ## Maintain the copy
 
+For a project created with `just new-project` since v1.2.0, use a clean, trusted template checkout with full history, the pinned tools and Git with `merge-tree --merge-base` support. From the target template revision run `just upgrade-project ../product profiles`. Supply the original primary service name. Review the recorded `TEMPLATE_REVISION` first. The command executes the old and new template generators locally. Use reviewed revisions only.
+
+The command reconstructs both starters with the product module path and uses a three-way Git merge in temporary clones. The product stays untouched. In the printed review directory compare `local-changes`, `template-changes` and `upstream.patch`. On conflicts inspect `merge` and port the changes on a product branch. A clean merge writes `update.patch` against `product-sha`. Treat the review directory as private. It may contain local context.
+
+Review the patch and verify the product is clean and still at the recorded commit. In the product use `git apply --check /absolute/path/to/update.patch` and then `git apply --index /absolute/path/to/update.patch` on a branch. Review generated defaults and existing services independently. Subsequent services created with `just add-service` may need the same changes to their own startup and smoke code. Commit the reviewed result, run `just check` and `just pr <full-product-base-sha>`, and revert the upgrade commit on regression. Keep the prior revision until the checks and review pass.
+
+For a renamed or deleted primary service, a forked generator, a missing source commit or a full GitHub Template copy, use the manual process below. Track upstream repository and SHA separately from the product commit. Compare the platform, CI, Dockerfile, tool pins and service files by component.
+
 Template tags do not update a generated repository. Review the upstream changelog and diff from the recorded revision. Port applicable fixes, including changes to scripts and existing services created from older starter files. Record the responsible owner, applied commit, checks and any deferred changes before advancing the tracked revision.
