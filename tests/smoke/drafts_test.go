@@ -93,7 +93,15 @@ func ordersDB(t *testing.T, ctx context.Context, role string) *pgx.Conn {
 	if err != nil {
 		t.Fatalf("connecting to Orders database: %T", err)
 	}
-	t.Cleanup(func() { _ = conn.Close(context.Background()) })
+	t.Cleanup(func() {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+		defer cancel()
+		if err := conn.Close(cleanup); err != nil {
+			t.Errorf("closing Orders database: %T", err)
+		} else if cleanup.Err() != nil {
+			t.Error("Orders database close exceeded its budget")
+		}
+	})
 	return conn
 }
 
