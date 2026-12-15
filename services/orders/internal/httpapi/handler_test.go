@@ -344,7 +344,8 @@ func TestInvalidConfigurationCannotMount(t *testing.T) {
 func TestSlowBodyOverHTTP(t *testing.T) {
 	s := httptest.NewServer(httpapi.New(noCreate(t), grant("buyer"), 75*time.Millisecond))
 	defer s.Close()
-	conn, err := net.DialTimeout("tcp", s.Listener.Addr().String(), time.Second)
+	dialer := net.Dialer{Timeout: time.Second}
+	conn, err := dialer.DialContext(t.Context(), "tcp", s.Listener.Addr().String())
 	if err != nil {
 		t.Fatal(err)
 	}
