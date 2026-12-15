@@ -2,6 +2,12 @@
 
 Template tags identify source snapshots. Track deployed service versions separately.
 
+## Unreleased
+
+- Orders sends early HTTP/1 rejections without waiting for the body. See [diagnosing Orders 503s](docs/operations.md#diagnose-orders-503s) for recovery by problem code.
+- The PostgreSQL and both application test suites now check for leaked goroutines. Tests use a [shared helper](internal/platform/logtest/default.go) to restore the process loggers.
+- `just verify` reports [Squawk warnings](docs/release.md#review-new-migrations) for new forward migrations. The migration history and rollback checks remain mandatory.
+
 ## 1.4.0 · 2026-12-15
 
 - Review updates to a generated HTTP project with `just upgrade-project <path> <original-service>`. The target checkout generates a private patch and detects conflicts without modifying the product.
