@@ -54,6 +54,7 @@ Errors use [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) `application/probl
 | 500 | `internal_error` | Unexpected server failure. Reuse the same key and input if retrying. |
 | 502 | `invalid_catalog_reply` | Invalid product snapshot. Insertion was not attempted. |
 | 503 | `catalog_unavailable` | The lookup failed before insertion. |
+| 503 | `overloaded` | The public handler limit was reached before this attempt entered Orders. Retry later using the same key and input. |
 | 503 | `request_canceled` | Work was canceled. A disconnected client may not receive a response. |
 | 503 | `outcome_unknown` | Storage did not confirm the commit. The draft may already exist. |
 | 504 | `deadline_exceeded` | The operation exceeded its time budget. |

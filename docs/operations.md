@@ -17,6 +17,14 @@ The pool parses the DSN first. A valid `pool_max_conns` in the DSN is then overr
 
 On the admin address, `GET /livez` checks that the process can respond. `GET /readyz` gives the service 500 ms to check its own database. Catalog checks column access. [Orders](../services/orders/README.md) checks write mode and query plans. Readiness drops during shutdown. Startup checks can fail before ports open. A `503` from `/readyz` means the request reached a running process.
 
+## Overload and handler failures
+
+Set `MAX_IN_FLIGHT` separately for each process, based on the workload and available downstream capacity. Unset or empty keeps the previous unlimited behavior. Each public HTTP stack or unary gRPC server gets a single limit shared across connections. Admission happens before application work and does not wait for a slot. This does not cap open sockets or gRPC message decoding. Admin probes use separate handlers and can still fail when their database pool is busy.
+
+On overload Orders returns `503 overloaded` and Catalog returns `RESOURCE_EXHAUSTED`. Orders treats a refused Catalog lookup as `503 catalog_unavailable`. Keep the original request key if retrying. Incoming HTTP/1 requests rejected with a body close their connection to avoid waiting for the upload.
+
+An application handler panic logs a fixed error event. Orders can still send `500 internal_error` before committing a response. After headers or a flush the transport aborts the response. A committed draft can survive either failure. Catalog returns `INTERNAL` on a unary handler panic. This policy covers the handler goroutine only. Never put request values in panic diagnostics.
+
 ## Troubleshooting
 
 Shutdown steps run in order under one deadline. A `forcing request shutdown` warning precedes forced interruption. On total budget exhaustion, the error names the active step (`requests`, `catalog client`, `database` or `telemetry`) and its elapsed time. The process exits unsuccessfully even when cleanup remains blocked.
