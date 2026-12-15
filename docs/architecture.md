@@ -14,7 +14,7 @@ Go's nested `internal` directories keep service internals private. [The import c
 
 ## Choosing shared packages
 
-Within the module, business packages may import only their own business subtree. Use `internal/domain` in new services. The two examples keep their existing business names. Keep `internal/postgres` and `internal/httpapi` or `internal/grpcserver` independent. Wire them in `app`. Transports cannot import platform pool helpers. [Depguard](../.golangci.yml) restricts direct external imports such as pgx and net/http. These layer rules exempt tests. The import check covers default, integration, smoke and combined tags on the current platform. Other build configurations and transitive dependencies require review.
+Within the module, business packages may import only their own business subtree. Use `internal/domain` in new services. The two examples keep their existing business names. Keep `internal/postgres` and `internal/httpapi` or `internal/grpcserver` independent. Wire them in `app`. Transports cannot import platform pool helpers. [Depguard](../.golangci.yml) restricts direct external imports such as pgx and net/http. These layer rules exempt tests. The [Go checks](lint.md) cover default, integration, smoke and combined tags on the host plus the Linux amd64 build with cgo disabled. Other build configurations and transitive dependencies require review.
 
 - `server.Load` reads the process profile, version, log level, admin address and startup and shutdown budgets. `logging.Logger` writes JSON through `log/slog` without the OpenTelemetry SDK or PostgreSQL.
 - Services using PostgreSQL call `pg.LoadSettings` and pass the DSN and connection limit to `pg.Open` or `pg.OpenVerified`. Other services can skip database configuration entirely.

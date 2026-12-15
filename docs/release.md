@@ -18,7 +18,9 @@ For a PR, GitHub checks the proposed merge commit against the PR base. To repeat
 
 On a push to `main`, CI compares schemas with the pre-push commit. Each push has a distinct concurrency group, so a newer push cannot replace a queued or running check. Only superseded PR runs are canceled. An initial push with an all-zero previous SHA and a manual run use the checked-out revision. These runs skip `matrix`. Locally, `contracts` and `verify` default to `HEAD`. Pass the supported revision explicitly for compatibility checks.
 
-`just doctor` checks the active Go compiler against the mise pin and Docker builder in both projects. `just check` validates the workflow with actionlint, [build targets](add-service.md), formatting and dependencies. It runs `go vet` with and without the `integration,smoke` tags, golangci-lint with both tags, and regular tests. The [linter configuration](../.golangci.yml) enables depguard, bodyclose, errorlint and nilness.
+`just doctor` checks the active Go compiler against the mise pin and Docker builder in both projects. `just check` validates the workflow with actionlint, [build targets](add-service.md), formatting and dependencies. It runs the [Go validation matrix](lint.md) and regular tests. Use `just lint-review` for additional advisory findings.
+
+The [Catalog TLS contract test](../tests/contract/catalog_test.go) deliberately sets a TLS 1.2 ceiling and checks rejection. Its [G402 exception](../.golangci.yml) matches this file, message and dialer only. Catalog maintainers should remove it when the negative test changes. The HTTP starter omits this exception.
 
 `just check-starter` generates, checks, builds, exercises and stops a separate HTTP project. Run `just check-starter full` before tagging. It commits the generated project in a temporary Git repository, adds a second service and runs the generated project's own `just pr` against its initial commit. It uses the installed tools. `just verify <base>` selects this longer path for changes to tooling, the platform, CI or generation inputs and runs the single-service check otherwise.
 

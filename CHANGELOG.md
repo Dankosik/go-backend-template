@@ -2,6 +2,10 @@
 
 Template tags identify source snapshots. Track deployed service versions separately.
 
+## Unreleased
+
+- `just check` runs the [Go validation matrix](docs/lint.md) in both the template and generated projects. Run `just lint-review` for additional findings. Review existing services against the new checks when upgrading.
+
 ## 1.4.0 · 2026-12-15
 
 - Review updates to a generated HTTP project with `just upgrade-project <path> <original-service>`. The target checkout generates a private patch and detects conflicts without modifying the product.

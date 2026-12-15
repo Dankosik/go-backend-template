@@ -33,14 +33,18 @@ images:
 check:
     actionlint .github/workflows/ci.yml
     @bash dev/service.sh check
-    @bash dev/boundaries.sh
     @files=$(gofmt -l services internal/platform {{ extra_go_dirs }}); if [[ -n "$files" ]]; then echo "$files"; exit 1; fi
     go mod tidy -diff
     go mod verify
-    go vet ./...
-    go vet -tags integration,smoke ./...
-    golangci-lint run --build-tags integration,smoke ./...
+    @bash dev/boundaries.sh
     go test -count=1 ./...
+
+lint-review:
+    golangci-lint config verify -c dev/golangci.review.yml
+    @for tags in '' integration smoke integration,smoke; do \
+        echo "Reviewing tags=${tags:-default}"; \
+        golangci-lint run -c dev/golangci.review.yml --issues-exit-code 0 --build-tags="$tags" ./...; \
+    done
 
 evidence:
     @bash dev/evidence.sh
