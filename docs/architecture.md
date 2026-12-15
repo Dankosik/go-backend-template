@@ -19,6 +19,7 @@ Depguard checks direct imports in the two example business packages and any serv
 - `server.Load` reads the process profile, version, log level, admin address and startup and shutdown budgets. `logging.Logger` writes JSON through `log/slog` without the OpenTelemetry SDK or PostgreSQL.
 - Services using PostgreSQL call `pg.LoadSettings` and pass the DSN and connection limit to `pg.Open` or `pg.OpenVerified`. Other services can skip database configuration entirely.
 - For [telemetry](../internal/platform/observe/README.md), read the endpoint with `server.CollectorEndpoint` and call `observe.Start` before instrumenting transports. With export enabled, call `pgmetrics.Record` after opening the single process-lifetime pool.
+- Register `pg.CloseStep(pool)` only after a successful open. Keep `observe.FlushStep(flush)` last. The app passes these named steps to `server.Shutdown` after the request drain and client cleanup. A failed flush warns without exposing the exporter error. Each step shares the remaining process budget.
 
 The services use Go's `net/http`, `encoding/json/v2` and `sync.WaitGroup.Go`. Tests use `t.Context()` to scope work to the test and `testing/synctest` to exercise timers without wall-clock sleeps. Separate [integration and smoke tests](operations.md) cover real network and database behavior.
 

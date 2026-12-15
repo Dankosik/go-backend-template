@@ -13,6 +13,8 @@ For `just run <name>` and `just migrate <name>`, leave `APP_ENV` unset or set it
 
 Each process needs its own `DATABASE_URL`. Both default to `DB_MAX_CONNS=10`, `STARTUP_TIMEOUT=5s`, `SHUTDOWN_TIMEOUT=10s`, `SERVICE_VERSION=dev` and `LOG_LEVEL=info`. `just up` binds PostgreSQL to local port 55432 unless `DB_PORT` overrides it. `just down` preserves the data volume.
 
+The pool parses the DSN first. A valid `pool_max_conns` in the DSN is then overridden by `DB_MAX_CONNS` or its default. Keep both minimum connection counts at zero. Budget connections across all replicas, including overlapping revisions during an upgrade.
+
 On the admin address, `GET /livez` checks that the process can respond. `GET /readyz` gives the service 500 ms to check its own database. Catalog checks column access. [Orders](../services/orders/README.md) checks write mode and query plans. Readiness drops during shutdown. Startup checks can fail before ports open. A `503` from `/readyz` means the request reached a running process.
 
 ## Troubleshooting
@@ -34,6 +36,18 @@ A dropped HTTP response can follow a successful commit. A `503 outcome_unknown` 
 Run `just telemetry`. Before starting both services, set `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318`, adjusting for `OTEL_PORT`. Submit a fresh key. Use the Orders JSON log's `trace_id` to find the incoming HTTP request, outbound RPC and Catalog call in `docker compose -f dev/compose.yaml logs collector`. Export failure alone does not affect readiness.
 
 Compare `pgxpool.acquired_connections` with `pgxpool.max_connections` per service. Check changes in both `pgxpool.empty_acquire_wait_time` and `pgxpool.canceled_acquires`. The first counts wait time for successful acquisitions. A timeout may increase only the second. See [telemetry details](../internal/platform/observe/README.md).
+
+Use the trace ID to pair the HTTP outcome with an Orders event. The event names the operation that failed. Pool pressure and a blocked SQL statement can both cause a deadline at that stage.
+
+| Event | Interpretation |
+|---|---|
+| `draft lookup failed` | Check the Orders pool and the initial read. This attempt never called Catalog. |
+| `catalog lookup failed` | Check the RPC deadline, connectivity and product data. Normal hidden or missing products do not trigger this warning. |
+| `draft write failed` | Check the write transaction, lock waits and constraints. A competing attempt can still succeed. |
+| `draft commit unknown` | Recover with the original buyer, key and input. Do not start a new operation. |
+| `draft replayed` | The initial read returned a matching stored draft. A concurrent insert loser can also return the winner without this event. |
+
+`draft confirmed` means the server has a confirmed result. A dropped response can still prevent the caller from receiving it. Application and transport logs contain distinct events for one request. Count HTTP outcomes once.
 
 ## Failure and recovery checks
 
