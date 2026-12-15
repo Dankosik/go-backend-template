@@ -4,7 +4,7 @@ Track four versions independently. The template tag identifies the starting tree
 
 ## Checks and artifacts
 
-[CI](../.github/workflows/ci.yml) runs on Ubuntu 24.04 with Go 1.27.5, `GOWORK=off` and `GOTOOLCHAIN=local`. Actions are pinned by SHA. Repository contents are read-only. Keep test caches separate from trusted release caches. PR jobs need no publishing credentials.
+[CI](../.github/workflows/ci.yml) runs on Ubuntu 24.04 with the Go patch in [mise.toml](../mise.toml), `GOWORK=off` and `GOTOOLCHAIN=local`. Actions are pinned by SHA. Repository contents are read-only. Keep test caches separate from trusted release caches. PR jobs need no publishing credentials.
 
 For a PR, GitHub checks the proposed merge commit against the PR base. To repeat the job, use a clean checkout of that merge commit with history and run **`just pr <full-base-commit-SHA>`**. The recipe rejects abbreviated hashes, tags and branch names. Check the base SHA against the PR event. The recipe runs the following steps in order.
 
@@ -103,6 +103,23 @@ The example below assumes a hypothetical Orders migration. The current revisions
 | Migration | O1 / cfg7 | C1 | 2 / 2 | Archive checksum, reads and writes by old binary |
 | Orders release | O2 / cfg8 | C1 | 2 / 2 | Running digest, original replay, new draft, row count |
 | Rollback | O1 / cfg7 | C1 | 2 / 2 | Both IDs and snapshots after rollback |
+
+## Keep the tools current
+
+The template maintainer in [CODEOWNERS](../.github/CODEOWNERS) owns the build inputs. Each generated repository needs its own owner. Review [Dependabot proposals](../.github/dependabot.yml) weekly and check the remaining pins in the same review. Handle urgent security updates as soon as they are available.
+
+| Input | Update path | Verification |
+|---|---|---|
+| Application dependencies and protobuf plugins | Review Go module proposals against `go.mod` and `go.sum`. Check the selected graph with `go list -m all`. Keep unrelated CLI dependencies outside this graph. | Check transitive changes, regenerate with `just generate` for a plugin update, review the output and run `just contracts <base-sha>` on a clean commit. |
+| Go compiler | The `go` directive sets the minimum. Update the exact `go = "…"` pin in `mise.toml` and the builder tag and digest in [build/Dockerfile](../build/Dockerfile) together. | Check `go version`, `go env GOVERSION GOTOOLCHAIN GOWORK` and `just doctor`. Confirm the digest belongs to the intended tag and supports your target architectures. |
+| External tools | Review the versions in `mise.toml`, the mise action's `with.version` and the Squawk pin in [lint-migrations.sh](../dev/lint-migrations.sh) manually. | Run `mise install` after reviewing the diff. Reproduce affected checks and review new diagnostics before accepting rules. |
+| CI actions, Docker and Compose | Review proposed action SHAs and image tags and digests against publisher releases. Verify the actual files discovered by the bot. | Run actionlint, build and exercise the images. For PostgreSQL major changes, rehearse data upgrade and recovery before reusing a volume. |
+
+For tooling changes run `just check` and `just pr <full-base-sha>` on a clean commit. Confirm that the full starter rehearsal ran or run `just check-starter full` separately. The rehearsal uses installed tools. Before introducing a lockfile, verify a cold locked installation on every supported host and separately in the smaller generated project. A lock for a source-built CLI can record the top-level version without covering its compiled binary.
+
+If a setup fails, compare `mise ls --current`, the executable paths on the runner and the versions printed by `just doctor`. Check `go env GOMODCACHE GOCACHE` against the workflow paths. Restore caches after checkout and before mise installs govulncheck. Verify a cold fill and an exact-key warm rerun. A cache hit followed by a tar warning means extraction failed. Keep read-only module permissions and fix the ordering or isolate the conflicting cache.
+
+Revert a faulty tooling change as a unit, including related digests, manifests and generated output. Reinstall the reviewed pins, repeat the failing command and run the complete PR checks. For a known vulnerability follow the [security policy](../SECURITY.md) and record the affected versions, owner, mitigation and expiry.
 
 ## Before tagging the template
 

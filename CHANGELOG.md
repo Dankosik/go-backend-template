@@ -4,6 +4,10 @@ Template tags identify source snapshots. Track deployed service versions separat
 
 ## Unreleased
 
+- Start with [native Go commands](README.md#start-with-go). Local checks reuse successful tests. Full verification checks the module cache, runs fresh tests and rejects edits to published migrations.
+- HTTP projects include handler tests and separate local configuration. A dirty source produces a preview revision. Use `just check-starter full` to rehearse a committed two-service project.
+- CI restores Go caches before tool installation. Rebuild with `just images` to record local image IDs. Verify new migration checksums from the extracted [evidence directory](docs/release.md#verifying-the-evidence).
+
 - Orders sends early HTTP/1 rejections without waiting for the body. See [diagnosing Orders 503s](docs/operations.md#diagnose-orders-503s) for recovery by problem code.
 - The PostgreSQL and both application test suites now check for leaked goroutines. Tests use a [shared helper](internal/platform/logtest/default.go) to restore the process loggers.
 - `just verify` reports [Squawk warnings](docs/release.md#review-new-migrations) for new forward migrations. The migration history and rollback checks remain mandatory.
