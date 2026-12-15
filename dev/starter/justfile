@@ -1,0 +1,31 @@
+import 'dev/common.just'
+
+extra_go_dirs := ""
+export IMAGE_PREFIX := env_var_or_default("IMAGE_PREFIX", "app")
+
+default:
+    @just --list
+
+doctor: _tools
+
+fmt:
+    gofmt -w services internal/platform
+
+smoke:
+    @source dev/service.sh; reset_smoke
+    @bash dev/smoke.sh
+
+verify base="HEAD":
+    just check
+    go test -count=1 -race ./...
+    just images
+    just smoke
+    just security
+
+pr base:
+    @base=$(git rev-parse --verify --end-of-options "$1^{commit}"); [[ $base == "$1" ]] || { echo "Provide the full PR base commit SHA." >&2; exit 2; }
+    shellcheck dev/*.sh
+    just doctor
+    just verify "$1"
+    just evidence
+    @printf '%s\n' "$1" >bin/evidence/base-sha

@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export LC_ALL=C
+module=${1:?module path required}
+name=${2:?service name required}
+destination=${3:?destination required}
+[[ $module =~ ^[A-Za-z0-9][A-Za-z0-9._~/-]*$ ]] || { echo "Invalid module path" >&2; exit 2; }
+[[ ! -e $destination && ! -L $destination ]] || { echo "Destination already exists" >&2; exit 2; }
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+mkdir -p "$tmp"/{.github/workflows,build,dev,internal/platform/server}
+cp .dockerignore .gitignore AGENTS.md LICENSE go.mod go.sum "$tmp/"
+cp build/Dockerfile "$tmp/build/"
+cp dev/starter/{README.md,justfile} "$tmp/"
+cp dev/{common.just,service.sh,new-service.sh,smoke.sh,evidence.sh} "$tmp/dev/"
+cp -R dev/http "$tmp/dev/"
+mkdir "$tmp/internal/platform/logging"
+cp .github/workflows/ci.yml "$tmp/.github/workflows/"
+yq 'del(.updates[] | select(.package-ecosystem == "docker-compose"))' .github/dependabot.yml >"$tmp/.github/dependabot.yml"
+source_module=$(go list -m -f '{{.Path}}')
+export source_module module
+yq '.linters.settings.depguard.rules.business.files |= map(select(contains("/domain/") or . == "!$test")) |
+    (.linters.settings.depguard.rules[].deny[].pkg | select(. == strenv(source_module) + "/" or startswith(strenv(source_module) + "/"))) |= (strenv(module) + .[strenv(source_module) | length:])' .golangci.yml >"$tmp/.golangci.yml"
+for file in internal/platform/{logging/{logger,logger_test},server/{config,config_test,listeners,listeners_test}}.go; do
+    sed "s|\"$source_module/|\"$module/|g" "$file" >"$tmp/$file"
+done
+git rev-parse HEAD >"$tmp/TEMPLATE_REVISION"
+(
+    cd "$tmp"
+    go mod edit -module="$module" -droptool=google.golang.org/grpc/cmd/protoc-gen-go-grpc -droptool=google.golang.org/protobuf/cmd/protoc-gen-go
+    bash dev/new-service.sh "$name"
+    go mod tidy
+)
+yq -p=toml -o=toml 'del(.tools.buf,.tools."aqua:pressly/goose",.tools.yq)' mise.toml >"$tmp/mise.toml"
+mkdir -- "$destination"
+cp -R "$tmp/." "$destination/"
+echo "Created $destination from $(cat "$tmp/TEMPLATE_REVISION"). Review the files before initializing Git."

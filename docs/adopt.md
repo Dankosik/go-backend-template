@@ -1,22 +1,27 @@
 # Adapt the template to your product
 
-Work in a disposable copy. Record the template tag or exact commit, tool versions and baseline results. Keep the original example intact upstream. The removal steps below assume there are no real records or external consumers yet.
+## Start an HTTP-only project
 
-## 1. Rename the module and verify the example
+From a clean source checkout, review `mise.toml`, install the pinned tools with mise and use the following command. The first argument is the new Go module, the second is the initial service name and the last is a new directory under an existing parent.
 
-Replace `example.com/shop` in `go.mod`, handwritten imports, protobuf `go_package` options, depguard rules, build settings and documentation. Preserve wire method names and the protobuf package `shop.catalog.v1`. Run `just generate`, review the generated files and run `go mod tidy`. Never edit generated output by hand.
+```bash
+mise exec -- just new-project example.org/product profiles ../product
+```
 
-For an unpublished copy, record the reviewed commit with the renamed schema as the comparison base. For a supported API, assess generated client compatibility before changing package options. If the required revision is unavailable, fetch it before comparing schemas.
+The generator stages a new directory from the current files, records the source commit in `TEMPLATE_REVISION` and refuses to replace an existing destination. It leaves Git initialization and repository ownership to you. Review the generated README, tool pins and CI workflow. Retain the MIT notice. Configure your code owners, registry and private reporting channel. Initialize Git and commit the files before running revision-based checks.
 
-With the pinned tools and `GOWORK=off`, verify both services and their contracts. Run `just demo` to confirm replay. Assign code owners, a security contact and your team's registry settings.
+The new project includes the HTTP lifecycle, structured logging with trace correlation, tests, a Dockerfile and checks for every image. It has no database, collector, protobuf generation, Compose stack or shop contracts. `just add-service <name>` works in both projects. Use a distinct `IMAGE_PREFIX` for concurrent builds.
 
-## 2. Replace the shop with Profiles
+In the generated repository, run `just doctor`, `just check`, `just run profiles` and `just pr <full-base-sha>`. The sample accepts a nonblank name and rejects a blank one. Each image scenario must pass on the actual built image and leave it running for the shutdown check. See the service README for addresses.
 
-1. [Add a service](add-service.md) called `profiles` with one HTTP operation that validates a profile name. Cover valid and invalid names, signal handling and logging. You can reuse `server.Load`, `server.NewHTTP` and `logging.Logger` without a database, RPC or collector. Skip `pg.LoadSettings` and the migrations directory.
-2. Stop Catalog and Orders and run `just down`. Unset `DATABASE_URL`, `DB_MAX_CONNS` and `APP_ENV`. Run `just test profiles`, `just build profiles` and `just run profiles`. Stop Profiles and run `just image profiles` with the original Dockerfile. Target discovery and `just evidence` already support services without migrations.
-3. Remove `services/catalog`, `services/orders`, `api/http/orders.md`, `api/proto/shop`, the corresponding code under `internal/gen/go` and shop-specific tests. Drop `pg`, `pgtest`, `pgmetrics` and unused packages under `internal/platform`. Check test imports too. The gRPC shutdown test in `server` still needs gRPC. The `logging` package uses the trace API even without `observe`.
-4. Remove the Compose stack, SQL, unused collector settings, shop scripts and recipes, including `contracts`, `integration` and `matrix`. Replace `smoke` with both name checks against the **Profiles image** and a `SIGTERM` check. Update `doctor`, `verify`, `pr` and CI. Keep code, build, vulnerability and image revision checks. Change the `shop-` prefix in `image_tag` in `dev/service.sh` and remove migration branches.
-5. Remove Buf configuration, generator `tool` entries and unused tools in `mise.toml`, including Goose. Run `go mod tidy`. Update paths in `fmt`, `check`, depguard, `CODEOWNERS` and documentation. If you drop all shared packages, remove `COPY internal/` from the Dockerfile. If only the standard library remains, keep an empty `go.sum` for `COPY go.mod go.sum` or change the instruction.
-6. Run the updated PR checks from a clean checkout without PostgreSQL, Compose or Buf. Check source, scripts, docs and CI for leftover shop references and required database settings. Record the commit SHA, commands, results and image ID. Keep Profiles in your copy only.
+## Keep the shop or an existing API
 
-The copy now evolves independently. Review the template changelog, port applicable fixes and record verification results. New template tags do not change running services.
+Run the source README demo on synthetic data. Use this path when you need the PostgreSQL, gRPC and mixed-version examples. Rename `example.com/shop` in the module, imports, protobuf `go_package`, depguard rules and documentation. Run `just generate` and `go mod tidy`. Keep the protobuf package and method names. Never edit generated output by hand.
+
+Buf's FILE rules detect a change of `go_package` even if the RPC path stays the same. For an unpublished project, review the exact schema diff and bootstrap with the renamed schema before importing it into a new repository. If GitHub Template already created the initial commit, review the initial transition separately. A normal PR against the original schema will flag that package change. Keep future PR comparisons tied to the event base. Comparing against HEAD only verifies the current tree.
+
+For a supported API, preserve published import paths or coordinate a client migration. Verify supported clients against both server versions and test rollback before retiring any path. Retain deployed migration files and records.
+
+## Maintain the copy
+
+Template tags do not update a generated repository. Review the upstream changelog and diff from the recorded revision. Port applicable fixes, including changes to scripts and existing services created from older starter files. Record the responsible owner, applied commit, checks and any deferred changes before advancing the tracked revision.

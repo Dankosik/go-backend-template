@@ -4,7 +4,7 @@
 
 Build and release Go services independently from one module. The example follows an HTTP request through two services, a gRPC call and a PostgreSQL commit. **Orders** checks the idempotency key before asking **Catalog** for the current product. A completed request returns its saved draft on replay, even when Catalog is offline.
 
-For an HTTP-only service, start with [server.Load](internal/platform/server/config.go), [logging.Logger](internal/platform/logging/logger.go) and your own handler. PostgreSQL, the OpenTelemetry SDK and gRPC are optional. See [adding a service](docs/add-service.md) and [choosing dependencies](docs/stack.md).
+For a new HTTP-only project, run `just new-project example.org/product profiles ../product` in a Git checkout with the pinned tools. It creates a new directory without the shop, PostgreSQL, the OpenTelemetry SDK or gRPC. To add an HTTP service to an existing project, run `just add-service profiles`. See [adoption](docs/adopt.md), [adding a service](docs/add-service.md) and [choosing dependencies](docs/stack.md).
 
 > **Local demo with synthetic data.** Orders uses one fixed buyer and refuses to start outside the local profile. Keep demo ports on loopback. Before handling real traffic, implement caller authentication, authorization on every request and replay, and the controls in [SECURITY.md](SECURITY.md).
 

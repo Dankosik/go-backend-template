@@ -1,0 +1,5 @@
+# __SERVICE__
+
+Run `just run __SERVICE__`. The sample operation `GET /validate?name=Alice` returns 204 for a nonblank name and 400 for a missing or blank name. Use synthetic input. The public and admin listeners default to `127.0.0.1:8080` and `127.0.0.1:8081`. Override `HTTP_ADDR` and `ADMIN_ADDR` for concurrent services.
+
+Replace the sample and update `smoke.sh` together. Set ownership, authentication, authorization, dependency budgets and rollback instructions before exposing traffic. The example uses no persistent data. To roll it back, restore the previous image and configuration.
