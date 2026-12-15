@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 base=$(git rev-parse --verify --end-of-options "$1^{commit}")
+bash dev/check-migrations.sh "$base"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 buf format --diff --exit-code

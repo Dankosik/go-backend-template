@@ -30,6 +30,6 @@ for name in "${targets[@]}"; do
     trivy image --image-src docker --format cyclonedx --output "$dest/$name.cdx.json" "$image"
     if [[ $name != *.* && -d "services/$name/migrations" ]]; then
         git archive --format=tar "$source_sha" "services/$name/migrations" >"$dest/$name-migrations.tar"
-        shasum -a 256 "$dest/$name-migrations.tar" >"$dest/$name-migrations.sha256"
+        (cd "$dest" && shasum -a 256 "$name-migrations.tar" >"$name-migrations.sha256")
     fi
 done
