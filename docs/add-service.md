@@ -5,7 +5,13 @@ Identify the owner, operation, data source and rollback unit. If only load diffe
 1. Choose a name matching `^[a-z][a-z0-9-]*$`. Create a `main` package in `services/<name>/cmd/<name>`. Keep signal handling, the call to `app.Run` and a nonzero exit on failure in `main`. Wire [shared packages](architecture.md) and adapters in `services/<name>/internal/app`.
 2. Define input, result, errors and a deadline. Test business rules in their package and network contracts over the actual transport. Skip PostgreSQL entirely for a stateless service. For persistent storage, provision a separate database, application and migration roles, and `services/<name>/migrations`. Extend local provisioning and test the migrations.
 3. Document ownership, settings, trust boundaries, startup, readiness, shutdown, dependency failures and rollback in the service README. Add paths to [CODEOWNERS](../.github/CODEOWNERS) and the depguard `business` rule in [.golangci.yml](../.golangci.yml). Coordinate protocol changes with consumers.
-4. Run `just check`, `just test <name>`, `just build <name>`, `just run <name>` and `just image <name>`. Start the image, exercise the operation and verify shutdown on `SIGTERM`. Add those checks to CI. The shop's `smoke` and `matrix` scenarios only cover Catalog and Orders.
+4. Run `just check`, `just test <name>`, `just build <name>`, `just run <name>` and `just image <name>`. Add an image scenario and run `just images` and `just smoke`. Extend mixed-version tests for any new service relationships.
+
+## Required image scenario
+
+The shop stack exercises Catalog and Orders together. For every other service, [the smoke runner](../dev/smoke.sh) calls `services/<name>/smoke.sh` with the immutable local image ID and a unique container name. Use Bash with a shebang. Start the given image with `docker run --pull never --name "$2" -d` and pass `"$1"` after the Docker options. Bind ports to random loopback ports. Provision disposable dependencies and apply migrations if needed. Clean up those dependencies on exit.
+
+Exercise the service over its real interface with a deadline. Verify an accepted operation and a refusal or recovery case. Leave the named container running without `--rm`. The runner checks its image, requests shutdown, requires exit code zero within 20 seconds and removes it. A missing scenario, failed check, early exit or wrong image fails verification. The service owner defines what a correct result means.
 
 ## How recipes discover commands
 

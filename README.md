@@ -69,10 +69,10 @@ Activate mise in your shell or prefix the commands with `mise exec --`.
 | Scan code and local images | `just security` after `just images` |
 | Verify the current version including containers and scans | `just verify <base-sha>` |
 | Test mixed versions and rollback | `just matrix <base-sha>` after `just images` |
-| Collect local image IDs, SBOMs and migration archives | `just evidence` after a clean build |
+| Collect tested image IDs, SBOMs and migration archives | `just evidence` after a clean build and `just smoke` |
 | Reproduce all PR checks including the matrix and evidence | `just pr <full-base-sha>` in a clean checkout |
 
-`just verify` without an argument compares schemas against HEAD. For a PR, pass the exact target revision. Use a baseline that contains the example services. The tests create isolated stacks with temporary volumes and ports. Avoid concurrent builds that write the same local image tags. See [release and rollback](docs/release.md).
+`just verify` without an argument compares schemas against HEAD. For a PR, pass the exact target revision. Use a baseline that contains the example services. The tests create isolated stacks with temporary volumes and ports. Use a different `IMAGE_PREFIX` (default `shop`) in each checkout for concurrent builds. See [release and rollback](docs/release.md).
 
 ## Make it yours
 
