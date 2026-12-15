@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -21,11 +22,65 @@ import (
 
 func localOrders(t *testing.T) string {
 	t.Helper()
-	base := required(t, "ORDERS_URL")
+	return loopbackOrders(t, "ORDERS_URL")
+}
+
+func loopbackOrders(t *testing.T, name string) string {
+	t.Helper()
+	base := required(t, name)
 	if !regexp.MustCompile(`^http://127\.0\.0\.1:[0-9]+$`).MatchString(base) {
 		t.Fatal("expected the loopback Orders port published by Compose")
 	}
 	return base
+}
+
+func checkOverlap(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	db := ordersDB(t, ctx, "orders_migrator")
+	client := smokeClient(15 * time.Second)
+	defer client.CloseIdleConnections()
+	urls := [...]string{localOrders(t), loopbackOrders(t, "NEXT_ORDERS_URL")}
+	if urls[0] == urls[1] {
+		t.Fatal("expected separate Orders instances")
+	}
+	prefix := required(t, "SMOKE_PROJECT")
+	saved := prefix + "-BeforeUpgrade"
+	for _, url := range urls {
+		post(ctx, client, url, saved, tea).checkSnapshot(t, ctx, db, saved, false)
+	}
+
+	tx, err := db.Begin(ctx)
+	if err != nil {
+		t.Fatal("cannot start overlap transaction")
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, "LOCK public.drafts IN SHARE MODE"); err != nil {
+		t.Fatal("cannot hold both writers")
+	}
+	key := prefix + "-Overlap"
+	var replies [len(urls)]reply
+	var wg sync.WaitGroup
+	first := make(chan struct{})
+	var once sync.Once
+	for i, url := range urls {
+		wg.Go(func() {
+			replies[i] = post(ctx, client, url, key, tea)
+			once.Do(func() { close(first) })
+		})
+	}
+	defer func() {
+		cancel()
+		wg.Wait()
+	}()
+	waitForInsert(t, ctx, tx, first, len(urls))
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal("cannot release both writers")
+	}
+	wg.Wait()
+	replies[0].checkSnapshot(t, ctx, db, key, true)
+	replies[1].checkSnapshot(t, ctx, db, key, false)
+	t.Log("both Orders versions waited on INSERT and returned one stored draft")
 }
 
 func ordersDB(t *testing.T, ctx context.Context, role string) *pgx.Conn {

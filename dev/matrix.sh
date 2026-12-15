@@ -19,8 +19,8 @@ for name in catalog orders; do
       --tag "$(image_tag "$name" "$base")" "$tmp"
 done
 export BASE_DIR="$tmp" OLD_CATALOG OLD_ORDERS NEW_CATALOG NEW_ORDERS
-OLD_CATALOG=$(image_tag catalog "$base")
-OLD_ORDERS=$(image_tag orders "$base")
+OLD_CATALOG=$(docker image inspect --format '{{.Id}}' "$(image_tag catalog "$base")")
+OLD_ORDERS=$(docker image inspect --format '{{.Id}}' "$(image_tag orders "$base")")
 NEW_CATALOG=$(image_id catalog)
 NEW_ORDERS=$(image_id orders)
 bash dev/test-stack.sh matrix
