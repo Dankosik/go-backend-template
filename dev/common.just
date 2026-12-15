@@ -35,6 +35,7 @@ images:
 check:
     actionlint .github/workflows/ci.yml
     @bash dev/service.sh check
+    @bash dev/boundaries.sh
     @files=$(gofmt -l services internal/platform {{ extra_go_dirs }}); if [[ -n "$files" ]]; then echo "$files"; exit 1; fi
     go mod tidy -diff
     go mod verify
