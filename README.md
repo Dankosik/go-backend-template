@@ -72,6 +72,7 @@ Activate mise in your shell or prefix the commands with `mise exec --`. Use `jus
 | Task | Command |
 |---|---|
 | Check service discovery, formatting, modules, static analysis and fast tests | `just check` |
+| Review additional diagnostics under the [Go validation policy](docs/lint.md) | `just lint-review` |
 | Test or compile a single service | `just test orders` or `just build orders` |
 | Format code or regenerate RPC types | `just fmt` or `just generate` |
 | Check RPC compatibility, generated files and existing migration history | `just contracts <base-sha>` |
