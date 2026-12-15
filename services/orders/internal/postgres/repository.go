@@ -63,10 +63,10 @@ func (r *Repository) Find(ctx context.Context, key orders.RequestKey) (orders.St
 	return d, err == nil, err
 }
 
-func (r *Repository) InsertOrLoad(ctx context.Context, key orders.RequestKey, input orders.CreateInput, item orders.ItemSnapshot) (orders.StoredDraft, error) {
+func (r *Repository) InsertOrLoad(ctx context.Context, key orders.RequestKey, input orders.CreateInput, item orders.ItemSnapshot) (record orders.StoredDraft, inserted bool, err error) {
 	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
-		return orders.StoredDraft{}, err
+		return orders.StoredDraft{}, false, err
 	}
 	defer func() {
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
@@ -76,17 +76,17 @@ func (r *Repository) InsertOrLoad(ctx context.Context, key orders.RequestKey, in
 
 	d, err := scan(tx.QueryRow(ctx, insert, key.BuyerID, key.Key, input.ProductID, item.Title, input.ExpectedPriceMinor, input.Currency))
 	if errors.Is(err, pgx.ErrNoRows) {
-
-		return scan(tx.QueryRow(ctx, find, key.BuyerID, key.Key))
+		d, err = scan(tx.QueryRow(ctx, find, key.BuyerID, key.Key))
+		return d, false, err
 	}
 	if err != nil {
-		return orders.StoredDraft{}, err
+		return orders.StoredDraft{}, false, err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		if pgconn.SafeToRetry(err) || errors.Is(err, pgx.ErrTxCommitRollback) {
-			return orders.StoredDraft{}, err
+			return orders.StoredDraft{}, false, err
 		}
-		return orders.StoredDraft{}, orders.ErrOutcomeUnknown
+		return orders.StoredDraft{}, false, orders.ErrOutcomeUnknown
 	}
-	return d, nil
+	return d, true, nil
 }

@@ -20,9 +20,9 @@ func Local[I, O any](ctx context.Context, service, path string, op httpx.Operati
 	if err != nil {
 		return err
 	}
-	return bootstrap.Run(ctx, cfg, func(context.Context, *bootstrap.App) (bootstrap.API, error) {
+	return bootstrap.Run(ctx, cfg, func(_ context.Context, app *bootstrap.App) (bootstrap.API, error) {
 		op.Timeout = httpCfg.Timeout
 		handler := httpx.Post(path, op)
-		return bootstrap.API{Addr: httpCfg.Addr, Transport: httpx.NewServer(handler, "POST "+path, cfg.MaxInFlight, httpCfg.Timeout), Ready: context.Context.Err}, nil
+		return bootstrap.API{Addr: httpCfg.Addr, Transport: httpx.NewServer(handler, "POST "+path, app.Admission(), httpCfg.Timeout), Ready: context.Context.Err}, nil
 	})
 }

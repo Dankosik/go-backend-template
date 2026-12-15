@@ -49,10 +49,13 @@ type API struct {
 }
 
 type App struct {
-	workers  []func(context.Context)
-	clients  []server.Step
-	database server.Step
+	admission *server.Admission
+	workers   []func(context.Context)
+	clients   []server.Step
+	database  server.Step
 }
+
+func (a *App) Admission() *server.Admission { return a.admission }
 
 func (a *App) AddWorker(run func(context.Context)) {
 	a.workers = append(a.workers, run)
@@ -82,7 +85,7 @@ func Run(ctx context.Context, cfg Config, build func(context.Context, *App) (API
 	if err != nil {
 		return errors.New("telemetry initialization failed")
 	}
-	var app App
+	app := App{admission: server.NewAdmission(cfg.MaxInFlight)}
 	var drain, join server.Step
 	defer func() {
 		steps := append([]server.Step{drain, join}, app.clients...)
@@ -91,6 +94,11 @@ func Run(ctx context.Context, cfg Config, build func(context.Context, *App) (API
 	}()
 
 	api, err := build(startup, &app)
+	if err == nil && api.Transport != nil && cfg.ExportEnabled() {
+		if observe.RegisterAdmission(app.Admission()) != nil {
+			err = errors.New("telemetry initialization failed")
+		}
+	}
 	var listeners *server.Listeners
 	if err == nil {
 		switch {

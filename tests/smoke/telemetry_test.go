@@ -13,6 +13,7 @@ import (
 
 	metrics "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
 	traces "go.opentelemetry.io/proto/otlp/collector/trace/v1"
+	metricspb "go.opentelemetry.io/proto/otlp/metrics/v1"
 	resource "go.opentelemetry.io/proto/otlp/resource/v1"
 	trace "go.opentelemetry.io/proto/otlp/trace/v1"
 	"google.golang.org/protobuf/proto"
@@ -69,6 +70,7 @@ func serviceIdentity(t *testing.T, res *resource.Resource) (string, string) {
 
 func checkRuntime(t *testing.T) {
 	processors := make(map[string]int64)
+	final := make(map[string]map[string]float64)
 	var batch metrics.ExportMetricsServiceRequest
 	readBatches(t, "metrics", &batch, func() {
 		for _, rm := range batch.ResourceMetrics {
@@ -78,6 +80,14 @@ func checkRuntime(t *testing.T) {
 				t.Fatal("unexpected runtime instance")
 			}
 			values := make(map[string]int64)
+			final[instance] = admissionPoints(t, rm)
+			if name == "catalog" {
+				for key := range final[instance] {
+					if strings.HasPrefix(key, "shop.orders.") {
+						t.Fatalf("Catalog exported Orders metric %s", key)
+					}
+				}
+			}
 			for _, scope := range rm.ScopeMetrics {
 				for _, m := range scope.Metrics {
 					switch m.Name {
@@ -114,6 +124,63 @@ func checkRuntime(t *testing.T) {
 			t.Log("Quota detection is inconclusive with two or fewer available CPUs")
 		}
 	}
+	for instance, points := range final {
+		const prefix = "shop.server.admission."
+		for _, key := range []string{"active", "limit", "rejected", "saturated.time", "elapsed.time"} {
+			if _, ok := points[prefix+key]; !ok {
+				t.Fatalf("%s: missing admission metric %s", instance, key)
+			}
+		}
+		elapsed, full := points[prefix+"elapsed.time"], points[prefix+"saturated.time"]
+		if points[prefix+"active"] != 0 || !(elapsed > 0 && full >= 0 && full <= elapsed) {
+			t.Fatalf("%s: invalid final admission state %v", instance, points)
+		}
+		if strings.HasSuffix(instance, "-smoke") {
+			if points[prefix+"limit"] != 0 || points[prefix+"rejected"] != 0 || full != 0 {
+				t.Fatalf("%s: unexpected limit or saturation %v", instance, points)
+			}
+			continue
+		}
+		if points[prefix+"limit"] != 1 || full == 0 {
+			t.Fatalf("%s: expected time at the one-handler limit, got %v", instance, points)
+		}
+		if instance == "orders-limited" {
+			if points[prefix+"rejected"] < 1 || points["shop.orders.draft.created"] != 2 || points["shop.orders.draft.replayed"] != 1 {
+				t.Fatalf("expected refusal, two new drafts and one replay, got %v", points)
+			}
+		} else if points[prefix+"rejected"] != 0 {
+			t.Fatal("serial calls to Catalog should not be refused")
+		}
+	}
+}
+
+func admissionPoints(t *testing.T, rm *metricspb.ResourceMetrics) map[string]float64 {
+	t.Helper()
+	values := make(map[string]float64)
+	for _, scope := range rm.ScopeMetrics {
+		for _, m := range scope.Metrics {
+			if !strings.HasPrefix(m.Name, "shop.server.admission.") && !strings.HasPrefix(m.Name, "shop.orders.draft.") {
+				continue
+			}
+			points := m.GetSum().GetDataPoints()
+			if m.Name == "shop.server.admission.active" || m.Name == "shop.server.admission.limit" {
+				points = m.GetGauge().GetDataPoints()
+			} else if !m.GetSum().GetIsMonotonic() {
+				t.Fatalf("expected a counter for %s", m.Name)
+			}
+			if _, seen := values[m.Name]; seen || len(points) != 1 || len(points[0].Attributes) != 0 || len(points[0].Exemplars) != 0 {
+				t.Fatalf("expected one unlabelled point for %s", m.Name)
+			}
+			if strings.HasSuffix(m.Name, ".time") {
+				values[m.Name] = points[0].GetAsDouble()
+			} else if v, ok := points[0].Value.(*metricspb.NumberDataPoint_AsInt); ok {
+				values[m.Name] = float64(v.AsInt)
+			} else {
+				t.Fatalf("expected integer metric %s", m.Name)
+			}
+		}
+	}
+	return values
 }
 
 func checkTelemetry(t *testing.T) {

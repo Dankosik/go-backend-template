@@ -27,10 +27,10 @@ func ServerCredentials(local bool) (credentials.TransportCredentials, error) {
 
 func NewUnaryServer(service string, creds credentials.TransportCredentials, maxInFlight, maxResponseBytes int) *grpc.Server {
 	cfg := ServerConfig{Timeout: defaultRPCTimeout, transport: creds}
-	return cfg.NewUnaryServer(service, maxInFlight, maxResponseBytes)
+	return cfg.NewUnaryServer(service, server.NewAdmission(maxInFlight), maxResponseBytes)
 }
 
-func (c ServerConfig) NewUnaryServer(service string, maxInFlight, maxResponseBytes int) *grpc.Server {
+func (c ServerConfig) NewUnaryServer(service string, admission *server.Admission, maxResponseBytes int) *grpc.Server {
 	if c.Timeout <= 0 {
 		panic("grpcx: invalid RPC timeout")
 	}
@@ -38,7 +38,7 @@ func (c ServerConfig) NewUnaryServer(service string, maxInFlight, maxResponseByt
 		grpc.MaxRecvMsgSize(messageLimit), grpc.MaxSendMsgSize(maxResponseBytes),
 		grpc.MaxHeaderListSize(16 << 10), grpc.ConnectionTimeout(2 * time.Second),
 		grpc.StatsHandler(otelgrpc.NewServerHandler()),
-		grpc.ChainUnaryInterceptor(guardUnary(maxInFlight, service), limitRPC(c.Timeout)),
+		grpc.ChainUnaryInterceptor(guardUnary(admission, service), limitRPC(c.Timeout)),
 	}
 	if c.transport != nil {
 		opts = append(opts, grpc.Creds(c.transport))
@@ -46,19 +46,14 @@ func (c ServerConfig) NewUnaryServer(service string, maxInFlight, maxResponseByt
 	return grpc.NewServer(opts...)
 }
 
-func guardUnary(maxInFlight int, service string) grpc.UnaryServerInterceptor {
-	slots := make(chan struct{}, maxInFlight)
+func guardUnary(admission *server.Admission, service string) grpc.UnaryServerInterceptor {
 	return func(ctx context.Context, req any, _ *grpc.UnaryServerInfo, next grpc.UnaryHandler) (reply any, err error) {
 		start := time.Now()
-		if maxInFlight > 0 {
-			select {
-			case slots <- struct{}{}:
-				defer func() { <-slots }()
-			default:
-				slog.WarnContext(ctx, "RPC overloaded", "duration", time.Since(start))
-				return nil, status.Error(codes.ResourceExhausted, service+" overloaded")
-			}
+		if !admission.TryAcquire() {
+			slog.WarnContext(ctx, "RPC overloaded", "duration", time.Since(start))
+			return nil, status.Error(codes.ResourceExhausted, service+" overloaded")
 		}
+		defer admission.Release()
 		defer func() {
 			if recover() != nil {
 				slog.ErrorContext(ctx, "RPC handler panicked", "duration", time.Since(start))

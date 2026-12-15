@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"example.com/shop/internal/platform/logtest"
+	"example.com/shop/internal/platform/server"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -62,7 +63,7 @@ func TestGuardUnaryRedactsPanic(t *testing.T) {
 	var logs bytes.Buffer
 	logtest.SetDefault(t, slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelError})))
 	var message string
-	guard := guardUnary(0, "catalog")
+	guard := guardUnary(server.NewAdmission(0), "catalog")
 	for _, canary := range []string{"PRIVATE-CANARY", "SECOND-SECRET"} {
 		logs.Reset()
 		calls := 0

@@ -34,7 +34,7 @@ func Run(ctx context.Context) error {
 		prices := postgres.Repository{Pool: pool}
 		service := domain.Service{Price: prices.Price, Units: quoteUnits(stock)}
 		handler := httpapi.New(service, api.Timeout)
-		server := httpx.NewServer(handler, "POST /quotes", cfg.MaxInFlight, api.Timeout)
+		server := httpx.NewServer(handler, "POST /quotes", app.Admission(), api.Timeout)
 		return bootstrap.API{Addr: api.Addr, Transport: server, Ready: prices.Ready}, nil
 	})
 }

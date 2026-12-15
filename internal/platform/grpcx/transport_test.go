@@ -103,7 +103,7 @@ func TestConfiguredUnaryClientLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rpc := cfg.NewUnaryServer("inventory", 1, 1024)
+	rpc := cfg.NewUnaryServer("inventory", server.NewAdmission(1), 1024)
 	health.RegisterHealthServer(rpc, healthProbe{check: func(ctx context.Context, _ string) {
 		if end, ok := ctx.Deadline(); !ok || time.Until(end) > 300*time.Millisecond {
 			t.Error("server did not enforce RPC_TIMEOUT")

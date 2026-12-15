@@ -17,5 +17,5 @@ func endpoint(_ context.Context, cfg server.Settings, app *bootstrap.App, valida
 __CONNECT__ deps:=dependencies{Validate:validate}
 __CONNECT__ if err=deps.connect(app,cfg.Local,c.Timeout); err!=nil{return bootstrap.API{},err}
  handler:=httpapi.New(__CALL__,c.Timeout)
- return bootstrap.API{Addr:c.Addr,Transport:httpx.NewServer(handler,"/validate",cfg.MaxInFlight,c.Timeout),Ready:ready},nil
+ return bootstrap.API{Addr:c.Addr,Transport:httpx.NewServer(handler,"/validate",app.Admission(),c.Timeout),Ready:ready},nil
 }

@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"net/http"
 
 	catalogv1 "example.com/shop/internal/gen/go/shop/catalog/v1"
@@ -22,16 +23,23 @@ func Run(ctx context.Context) error {
 		return err
 	}
 	return pgapp.Run(ctx, c.Config, func(_ context.Context, app *bootstrap.App, pool *pgxpool.Pool) (bootstrap.API, error) {
+		var confirmed func(context.Context, bool)
+		if c.ExportEnabled() {
+			confirmed, err = draftConfirmation()
+			if err != nil {
+				return bootstrap.API{}, errors.New("telemetry initialization failed")
+			}
+		}
 		conn, err := c.catalog.Connect(app)
 		if err != nil {
 			return bootstrap.API{}, err
 		}
 		lookup := catalogclient.New(catalogv1.NewCatalogServiceClient(conn), c.catalog.Timeout)
 		repo := postgres.New(pool)
-		svc := orders.New(repo, lookup)
+		svc := orders.NewWithConfirmation(repo, lookup, confirmed)
 		svc.Record = diagnostics.Record
 		handler := httpapi.New(svc, localDemoBuyer, c.http.Timeout)
-		api := httpx.NewServer(handler, "POST /orders", c.MaxInFlight, c.http.Timeout)
+		api := httpx.NewServer(handler, "POST /orders", app.Admission(), c.http.Timeout)
 		return bootstrap.API{Addr: c.http.Addr, Transport: api, Ready: repo.Ready}, nil
 	})
 }

@@ -15,6 +15,7 @@ import (
 
 	"example.com/shop/internal/platform/httpx"
 	"example.com/shop/internal/platform/observe"
+	"example.com/shop/internal/platform/server"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/trace"
 )
@@ -60,7 +61,7 @@ func TestHTTPTransportTelemetry(t *testing.T) {
 			t.Error("missing or disconnected HTTP server span")
 		}
 		w.WriteHeader(http.StatusBadGateway)
-	}), "proxy", 1, 5*time.Second)
+	}), "proxy", server.NewAdmission(1), 5*time.Second)
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

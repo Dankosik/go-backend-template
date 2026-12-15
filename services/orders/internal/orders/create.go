@@ -11,7 +11,7 @@ import (
 type Repository interface {
 	Find(ctx context.Context, key RequestKey) (record StoredDraft, found bool, err error)
 
-	InsertOrLoad(ctx context.Context, key RequestKey, input CreateInput, item ItemSnapshot) (StoredDraft, error)
+	InsertOrLoad(ctx context.Context, key RequestKey, input CreateInput, item ItemSnapshot) (record StoredDraft, inserted bool, err error)
 }
 
 type Catalog interface {
@@ -19,9 +19,10 @@ type Catalog interface {
 }
 
 type Service struct {
-	repo    Repository
-	catalog Catalog
-	Record  func(context.Context, Event)
+	repo      Repository
+	catalog   Catalog
+	confirmed func(context.Context, bool)
+	Record    func(context.Context, Event)
 }
 
 type Event uint8
@@ -40,7 +41,13 @@ func (s *Service) record(ctx context.Context, event Event) {
 	}
 }
 
-func New(repo Repository, catalog Catalog) *Service { return &Service{repo: repo, catalog: catalog} }
+func New(repo Repository, catalog Catalog) *Service {
+	return NewWithConfirmation(repo, catalog, nil)
+}
+
+func NewWithConfirmation(repo Repository, catalog Catalog, confirmed func(context.Context, bool)) *Service {
+	return &Service{repo: repo, catalog: catalog, confirmed: confirmed}
+}
 
 func (s *Service) Create(ctx context.Context, key RequestKey, input CreateInput) (Draft, error) {
 	if !ValidRequestToken(key.BuyerID) || !ValidRequestToken(key.Key) || !productid.Valid(input.ProductID) ||
@@ -56,7 +63,7 @@ func (s *Service) Create(ctx context.Context, key RequestKey, input CreateInput)
 		return Draft{}, err
 	}
 	if found {
-		draft, err := replay(stored, input)
+		draft, err := s.confirm(ctx, stored, input, false)
 		if err == nil {
 			s.record(ctx, DraftReplayed)
 		}
@@ -80,7 +87,7 @@ func (s *Service) Create(ctx context.Context, key RequestKey, input CreateInput)
 	if err := ctx.Err(); err != nil {
 		return Draft{}, err
 	}
-	stored, err = s.repo.InsertOrLoad(ctx, key, input, item)
+	stored, inserted, err := s.repo.InsertOrLoad(ctx, key, input, item)
 	if err != nil {
 		if errors.Is(err, ErrOutcomeUnknown) {
 			s.record(ctx, CommitUnknown)
@@ -89,12 +96,15 @@ func (s *Service) Create(ctx context.Context, key RequestKey, input CreateInput)
 		}
 		return Draft{}, err
 	}
-	return replay(stored, input)
+	return s.confirm(ctx, stored, input, inserted)
 }
 
-func replay(stored StoredDraft, requested CreateInput) (Draft, error) {
+func (s *Service) confirm(ctx context.Context, stored StoredDraft, requested CreateInput, inserted bool) (Draft, error) {
 	if stored.Input != requested {
 		return Draft{}, ErrIdempotencyConflict
+	}
+	if s.confirmed != nil {
+		s.confirmed(ctx, inserted)
 	}
 	return stored.Draft, nil
 }

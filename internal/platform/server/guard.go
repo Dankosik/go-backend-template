@@ -13,24 +13,23 @@ import (
 )
 
 func GuardHTTP(next http.Handler, maxInFlight int, fail func(http.ResponseWriter, *http.Request, int)) http.Handler {
+	return NewAdmission(maxInFlight).GuardHTTP(next, fail)
+}
+
+func (a *Admission) GuardHTTP(next http.Handler, fail func(http.ResponseWriter, *http.Request, int)) http.Handler {
 	if fail == nil {
 		fail = func(w http.ResponseWriter, _ *http.Request, status int) {
 			w.Header().Set("Cache-Control", "no-store")
 			http.Error(w, http.StatusText(status), status)
 		}
 	}
-	slots := make(chan struct{}, maxInFlight)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if maxInFlight > 0 {
-			select {
-			case slots <- struct{}{}:
-				defer func() { <-slots }()
-			default:
-				SkipHTTP1BodyDrain(w, r)
-				fail(w, r, http.StatusServiceUnavailable)
-				return
-			}
+		if !a.TryAcquire() {
+			SkipHTTP1BodyDrain(w, r)
+			fail(w, r, http.StatusServiceUnavailable)
+			return
 		}
+		defer a.Release()
 		committed := false
 		defer func() {
 			switch recover() {

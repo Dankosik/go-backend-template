@@ -26,9 +26,9 @@ func Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return pgapp.Run(ctx, cfg, func(_ context.Context, _ *bootstrap.App, pool *pgxpool.Pool) (bootstrap.API, error) {
+	return pgapp.Run(ctx, cfg, func(_ context.Context, app *bootstrap.App, pool *pgxpool.Pool) (bootstrap.API, error) {
 		repo := postgres.Repository{Pool: pool}
-		server := rpc.NewUnaryServer("inventory", cfg.MaxInFlight, 64<<10)
+		server := rpc.NewUnaryServer("inventory", app.Admission(), 64<<10)
 		inventoryv1.RegisterInventoryServiceServer(server, grpcserver.Server{Stock: domain.Stock{Units: repo.Units}})
 		return bootstrap.API{Addr: rpc.Addr, Transport: server, Ready: repo.Ready}, nil
 	})

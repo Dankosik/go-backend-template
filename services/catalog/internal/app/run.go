@@ -17,10 +17,10 @@ func Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return pgapp.Run(ctx, c.Config, func(_ context.Context, _ *bootstrap.App, pool *pgxpool.Pool) (bootstrap.API, error) {
+	return pgapp.Run(ctx, c.Config, func(_ context.Context, app *bootstrap.App, pool *pgxpool.Pool) (bootstrap.API, error) {
 		repo := postgres.New(pool)
 		svc := catalog.New(repo)
-		rpc := c.rpc.NewUnaryServer("catalog", c.MaxInFlight, grpcserver.MaxResponseBytes)
+		rpc := c.rpc.NewUnaryServer("catalog", app.Admission(), grpcserver.MaxResponseBytes)
 		catalogv1.RegisterCatalogServiceServer(rpc, grpcserver.New(svc))
 		return bootstrap.API{Addr: c.rpc.Addr, Transport: rpc, Ready: repo.Ready}, nil
 	})

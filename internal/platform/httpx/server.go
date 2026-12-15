@@ -10,12 +10,16 @@ import (
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 )
 
-func NewServer(handler http.Handler, operation string, maxInFlight int, timeout time.Duration) server.Transport {
-	return server.NewHTTP(Handler(handler, operation, maxInFlight), timeout)
+func NewServer(handler http.Handler, operation string, admission *server.Admission, timeout time.Duration) server.Transport {
+	return server.NewHTTP(guarded(handler, operation, admission), timeout)
 }
 
 func Handler(handler http.Handler, operation string, maxInFlight int) http.Handler {
-	return otelhttp.NewHandler(server.GuardHTTP(handler, maxInFlight, GuardError), operation)
+	return guarded(handler, operation, server.NewAdmission(maxInFlight))
+}
+
+func guarded(handler http.Handler, operation string, admission *server.Admission) http.Handler {
+	return otelhttp.NewHandler(admission.GuardHTTP(handler, GuardError), operation)
 }
 
 func WithTimeout(timeout time.Duration, next http.Handler) http.Handler {

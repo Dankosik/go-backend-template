@@ -33,13 +33,14 @@ func TestConcurrentDuplicateAndReplay(t *testing.T) {
 	}
 
 	var results [8]orders.StoredDraft
+	var inserted [len(results)]bool
 	var errs [len(results)]error
 	var workers sync.WaitGroup
 	start := make(chan struct{})
 	for n := range results {
 		workers.Go(func() {
 			<-start
-			results[n], errs[n] = r.InsertOrLoad(ctx, key, input, item)
+			results[n], inserted[n], errs[n] = r.InsertOrLoad(ctx, key, input, item)
 		})
 	}
 	close(start)
@@ -48,10 +49,17 @@ func TestConcurrentDuplicateAndReplay(t *testing.T) {
 	if winner.Draft.ID == "" || winner.Draft.Status != "draft" || winner.Draft.Item != item || winner.Input != input {
 		t.Fatalf("wrong winner: %+v", winner)
 	}
+	creations := 0
 	for n := range results {
 		if errs[n] != nil || results[n] != winner {
 			t.Fatalf("contender %d: %+v, %T; want %+v", n, results[n], errs[n], winner)
 		}
+		if inserted[n] {
+			creations++
+		}
+	}
+	if creations != 1 {
+		t.Fatalf("%d contenders reported insertion, want one", creations)
 	}
 	var count int
 	err := pool.QueryRow(ctx, `SELECT count(*) FROM public.drafts WHERE buyer_id=$1 AND request_key=$2`, key.BuyerID, key.Key).Scan(&count)
@@ -61,8 +69,8 @@ func TestConcurrentDuplicateAndReplay(t *testing.T) {
 
 	input.ProductID, item.ProductID, item.Title = "free", "free", "New title"
 	input.ExpectedPriceMinor, item.UnitPriceMinor = 0, 0
-	got, err := r.InsertOrLoad(ctx, key, input, item)
-	if err != nil || got != winner {
+	got, created, err := r.InsertOrLoad(ctx, key, input, item)
+	if err != nil || created || got != winner {
 		t.Fatalf("changed proposal returned %+v, %T; want original", got, err)
 	}
 	got, found, err := r.Find(ctx, key)
@@ -71,8 +79,8 @@ func TestConcurrentDuplicateAndReplay(t *testing.T) {
 	}
 
 	key.BuyerID = "other"
-	got, err = r.InsertOrLoad(ctx, key, input, item)
-	if err != nil || got.Draft.ID == "" || got.Draft.ID == winner.Draft.ID || got.Input != input || got.Draft.Item != item {
+	got, created, err = r.InsertOrLoad(ctx, key, input, item)
+	if err != nil || !created || got.Draft.ID == "" || got.Draft.ID == winner.Draft.ID || got.Input != input || got.Draft.Item != item {
 		t.Fatalf("other buyer's draft = %+v, %T", got, err)
 	}
 }
@@ -113,11 +121,12 @@ func checkBlockedDuplicate(t *testing.T, cancelWaiter bool) {
 	done := make(chan struct{})
 	t.Cleanup(func() { <-done })
 	var got orders.StoredDraft
+	var inserted bool
 	var waitErr error
 	go func() {
 		proposal := item
 		proposal.Title = "Different title"
-		got, waitErr = r.InsertOrLoad(waiter, key, input, proposal)
+		got, inserted, waitErr = r.InsertOrLoad(waiter, key, input, proposal)
 		close(done)
 	}()
 	waitForBlock(t, ctx, holder, pid, done)
@@ -133,6 +142,9 @@ func checkBlockedDuplicate(t *testing.T, cancelWaiter bool) {
 	case <-done:
 	}
 
+	if inserted {
+		t.Fatal("blocked duplicate reported an insertion")
+	}
 	if cancelWaiter {
 		if got != (orders.StoredDraft{}) || !errors.Is(waitErr, context.Canceled) || errors.Is(waitErr, orders.ErrOutcomeUnknown) {
 			t.Fatalf("canceled insert = %+v, %T", got, waitErr)
@@ -189,8 +201,8 @@ func TestFailureBeforeCommit(t *testing.T) {
 	}
 	key, input, item := fixture()
 	item.Title = ""
-	got, err := r.InsertOrLoad(ctx, key, input, item)
-	if got != (orders.StoredDraft{}) || err == nil || errors.Is(err, orders.ErrOutcomeUnknown) {
+	got, inserted, err := r.InsertOrLoad(ctx, key, input, item)
+	if inserted || got != (orders.StoredDraft{}) || err == nil || errors.Is(err, orders.ErrOutcomeUnknown) {
 		t.Fatalf("constraint rejection = %+v, %T", got, err)
 	}
 	if _, found, err := r.Find(ctx, key); err != nil || found {
