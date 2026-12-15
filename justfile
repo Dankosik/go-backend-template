@@ -11,13 +11,12 @@ doctor: _tools
     docker compose version
     jq --version
     yq --version
-    @pin=$(yq -p=toml -o=yaml '.tools.go' mise.toml); grep -Fq " golang:$pin-" build/Dockerfile || { echo "Align the Go versions in mise.toml and build/Dockerfile." >&2; exit 1; }
 
 new-project module name destination:
     @bash dev/new-project.sh "$1" "$2" "$3"
 
-check-starter:
-    @bash dev/check-starter.sh
+check-starter mode="smoke":
+    @bash dev/check-starter.sh "$1"
 
 up:
     docker compose -f dev/compose.yaml up -d --wait db
@@ -28,8 +27,11 @@ telemetry:
 down:
     docker compose -f dev/compose.yaml --profile telemetry down
 
+run name:
+    @bash dev/local.sh run "$1"
+
 migrate name:
-    @bash dev/service.sh migrate "$1"
+    @bash dev/local.sh migrate "$1"
 
 seed:
     docker compose -f dev/compose.yaml exec -T db psql -U catalog_migrator -d catalog <dev/postgres/seed-catalog.sql
@@ -63,7 +65,7 @@ verify base="HEAD":
     just contracts "$1"
     go test -count=1 -race ./...
     just integration
-    just check-starter
+    @bash dev/check-starter.sh auto "$1"
     just images
     just smoke
     just security

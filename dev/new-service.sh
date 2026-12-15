@@ -9,6 +9,7 @@ module=$(go list -m -f '{{.Path}}')
 dir="services/$name"
 mkdir -p services
 mkdir "$dir"
+trap 'rm -rf "$dir"' EXIT
 mkdir -p "$dir/cmd/$name" "$dir/internal/app"
 render() {
     sed -e "s|__SERVICE__|$name|g" -e "s|__MODULE__|$module|g" "$1" >"$2"
@@ -19,4 +20,5 @@ cp dev/http/validate_test.go.tmpl "$dir/internal/app/validate_test.go"
 render dev/http/README.md "$dir/README.md"
 cp dev/http/smoke.sh "$dir/"
 gofmt -w "$dir"
+trap - EXIT
 echo "Created $dir. Run just check, just images and just smoke."

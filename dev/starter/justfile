@@ -8,6 +8,9 @@ default:
 
 doctor: _tools
 
+run name:
+    @source dev/service.sh; select_local_service "$1"; run_service "$1"
+
 fmt:
     gofmt -w services internal/platform
 

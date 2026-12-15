@@ -8,7 +8,7 @@ From a clean source checkout, review `mise.toml`, install the pinned tools with 
 mise exec -- just new-project example.org/product profiles ../product
 ```
 
-The generator stages a new directory from the current files, records the source commit in `TEMPLATE_REVISION` and refuses to replace an existing destination. It leaves Git initialization and repository ownership to you. Review the generated README, tool pins and CI workflow. Retain the MIT notice. Configure your code owners, registry and private reporting channel. Initialize Git and commit the files before running revision-based checks.
+The generator stages a new directory from the current files and refuses to replace an existing destination. `TEMPLATE_REVISION` contains the source commit. A `-dirty` suffix marks a local preview if the checkout has staged, unstaged or untracked changes. Regenerate from a clean commit before publishing. The generator leaves Git initialization and repository ownership to you. Review the generated README, tool pins and CI workflow. Retain the MIT notice. Configure your code owners, registry and private reporting channel. Initialize Git and commit the files before running revision-based checks.
 
 The new project includes the HTTP lifecycle, structured logging with trace correlation, tests, a Dockerfile and checks for every image. It has no database, collector, protobuf generation, Compose stack or shop contracts. `just add-service <name>` works in both projects. Use a distinct `IMAGE_PREFIX` for concurrent builds.
 
