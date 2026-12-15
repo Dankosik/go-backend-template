@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"errors"
 	"io"
-	"log"
 	"log/slog"
 	"net"
 	"net/http"
@@ -15,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"example.com/shop/internal/platform/logtest"
 	"example.com/shop/internal/platform/server"
 )
 
@@ -37,10 +37,7 @@ func TestMaxInFlight(t *testing.T) {
 
 func TestGuardHTTPAbortsCommittedResponses(t *testing.T) {
 	var logs bytes.Buffer
-	defer log.SetFlags(log.Flags())
-	defer log.SetOutput(log.Writer())
-	defer slog.SetDefault(slog.Default())
-	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	logtest.SetDefault(t, slog.New(slog.NewTextHandler(&logs, nil)))
 	const secret = "PRIVATE-CANARY"
 	for name, action := range map[string]func(http.ResponseWriter){
 		"abort":  func(http.ResponseWriter) { panic(http.ErrAbortHandler) },

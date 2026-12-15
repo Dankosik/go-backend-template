@@ -5,13 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"log"
 	"log/slog"
 	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"example.com/shop/internal/platform/logtest"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -50,10 +50,7 @@ func TestLimitRPCPreservesDeadlineAndResult(t *testing.T) {
 
 func TestGuardUnaryRedactsPanic(t *testing.T) {
 	var logs bytes.Buffer
-	defer log.SetFlags(log.Flags())
-	defer log.SetOutput(log.Writer())
-	defer slog.SetDefault(slog.Default())
-	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelError})))
+	logtest.SetDefault(t, slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelError})))
 	var message string
 	guard := guardUnary(0)
 	for _, canary := range []string{"PRIVATE-CANARY", "SECOND-SECRET"} {

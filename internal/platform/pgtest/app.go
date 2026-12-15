@@ -4,13 +4,13 @@ package pgtest
 
 import (
 	"context"
-	"log"
-	"log/slog"
 	"net"
 	"net/http"
 	"os"
 	"testing"
 	"time"
+
+	"example.com/shop/internal/platform/logtest"
 )
 
 type App struct {
@@ -19,12 +19,7 @@ type App struct {
 
 func LocalApp(t *testing.T, database, address string) App {
 	t.Helper()
-	logger, writer, flags := slog.Default(), log.Writer(), log.Flags()
-	t.Cleanup(func() {
-		slog.SetDefault(logger)
-		log.SetOutput(writer)
-		log.SetFlags(flags)
-	})
+	logtest.PreserveDefaults(t)
 	for _, k := range []string{"LOG_LEVEL", "DB_MAX_CONNS", "STARTUP_TIMEOUT", "SHUTDOWN_TIMEOUT", "READINESS_DRAIN_DELAY",
 		"MAX_IN_FLIGHT", "TLS_CA_FILE", "TLS_CERT_FILE", "TLS_KEY_FILE", "OTEL_EXPORTER_OTLP_ENDPOINT"} {
 		t.Setenv(k, "")
