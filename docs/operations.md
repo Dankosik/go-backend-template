@@ -6,6 +6,8 @@ For `just run <name>` and `just migrate <name>`, leave `APP_ENV` unset or set it
 
 ## Addresses and budgets
 
+Use the [runtime guide](runtime.md) to choose CPU, memory and concurrency settings. Compare pool pressure with per-instance signals from the [telemetry guide](../internal/platform/observe/README.md).
+
 | Process | Public address | Admin address | Other settings |
 |---|---|---|---|
 | Catalog | `GRPC_ADDR=127.0.0.1:9090` | `ADMIN_ADDR=127.0.0.1:8081` | Requires `00002_display_title.sql`. |
