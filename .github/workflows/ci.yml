@@ -19,13 +19,12 @@ jobs:
     env:
       GOWORK: "off"
       GOTOOLCHAIN: local
-      BASE: ${{ github.event.pull_request.base.sha || github.event.before || github.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: jdx/mise-action@5228313ee0372e111a38da051671ca30fc5a96db # v3
+      - uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
         with:
           version: "2026.12.8"
           cache: false
@@ -35,22 +34,28 @@ jobs:
             ~/go/pkg/mod
             ~/.cache/go-build
           key: test-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mise.toml', 'go.mod', 'go.sum') }}
-      - name: Validate shell and development environment
+      - name: Verify the PR merge commit against its base
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
-          shellcheck dev/*.sh
-          just doctor
+          just pr "$BASE"
+          printf '%s\n' "$PR_HEAD" >bin/evidence/head-sha
+          printf '%s\n' "$GITHUB_RUN_ATTEMPT" >bin/evidence/run-attempt
       - name: Verify the checked-out tree
+        if: github.event_name != 'pull_request'
+        env:
+          BASE: ${{ github.event.before || github.sha }}
         run: |
           if [[ "$BASE" =~ ^0{40}$ ]]; then
             echo "First push of a new branch. Establishing initial schema baseline."
             BASE="$GITHUB_SHA"
           fi
+          shellcheck dev/*.sh
+          just doctor
           just verify "$BASE"
-      - name: Check both directions against the PR base
-        if: github.event_name == 'pull_request'
-        run: just matrix "$BASE"
-      - name: Record local candidate identities, migration archives and SBOMs
-        run: just evidence
+          just evidence
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: checks-${{ github.sha }}-${{ github.run_attempt }}

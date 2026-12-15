@@ -3,6 +3,8 @@ linters:
   default: standard
   enable:
     - depguard
+    - bodyclose
+    - errorlint
   settings:
     depguard:
       rules:
@@ -20,6 +22,8 @@ linters:
               desc: Keep gRPC in transport adapters
             - pkg: net/http
               desc: Keep HTTP in transport adapters
+            - pkg: database/sql
+              desc: Keep SQL in postgres
         platform:
           files:
             - "**/internal/platform/**/*.go"
@@ -28,3 +32,10 @@ linters:
               desc: The platform must not import services
             - pkg: example.com/shop/internal/gen/
               desc: The platform must not import application protocols
+    govet:
+      enable:
+        - nilness
+    errorlint:
+      errorf: false
+  exclusions:
+    generated: strict
