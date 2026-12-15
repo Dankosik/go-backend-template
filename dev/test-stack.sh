@@ -26,11 +26,22 @@ if [[ $mode == integration ]]; then
     compose exec -T db psql -v ON_ERROR_STOP=1 -U catalog_migrator -d catalog \
         -c "INSERT INTO public.products VALUES ('prior','Original',320,'RUB',true)"
 fi
-for svc in catalog orders; do
-    just migrate "$svc"
-    just migrate "$svc"
-done
-compose exec -T db psql -U catalog_migrator -d catalog <dev/postgres/seed-catalog.sql
+seed_catalog() {
+    compose exec -T db psql -v ON_ERROR_STOP=1 -U catalog_migrator -d catalog <"$1/dev/postgres/seed-catalog.sql"
+}
+if [[ $mode == matrix ]]; then
+    for svc in catalog orders; do
+        GOOSE_DRIVER=postgres GOOSE_DBSTRING="postgres://${svc}_migrator:${svc}_migrator@127.0.0.1:$DB_PORT/$svc?sslmode=disable" \
+            goose -dir "${BASE_DIR:?}/services/$svc/migrations" up
+    done
+    seed_catalog "$BASE_DIR"
+else
+    for svc in catalog orders; do
+        just migrate "$svc"
+        just migrate "$svc"
+    done
+    seed_catalog .
+fi
 if [[ $mode == integration ]]; then
     prior=$(compose exec -T db psql -At -U catalog_app -d catalog -v ON_ERROR_STOP=1 \
         -c "SELECT title, unit_price_minor, currency, published, display_title IS NULL FROM public.products WHERE id='prior'")
@@ -75,13 +86,48 @@ start_pair() {
     wait_ready "$CATALOG_ADMIN_URL"
     wait_ready "$ORDERS_ADMIN_URL"
 }
+check_draft() {
+    local key="$project-$1" saved="$scratch/$1" status
+    local url="$ORDERS_URL/orders"
+    local headers=(-H "Idempotency-Key: $key" -H 'Content-Type: application/json')
+    status=$(curl -sS --max-time 5 -o "$scratch/draft" -w '%{http_code}' "${headers[@]}" \
+        -d '{"product_id":"p1","expected_price_minor":1250,"currency":"RUB"}' "$url")
+    [[ $status == 201 ]]
+    local id
+    id=$(jq -er '.id | select(type=="string" and length>0)' "$scratch/draft")
+    if [[ ! -e $saved ]]; then
+        cp "$scratch/draft" "$saved"
+    fi
+    cmp "$saved" "$scratch/draft" || { echo "Replay changed for $1" >&2; exit 1; }
+    status=$(curl -sS --max-time 5 -o "$scratch/problem" -w '%{http_code}' "${headers[@]}" \
+        -d '{"product_id":"p1","expected_price_minor":1249,"currency":"RUB"}' "$url")
+    [[ $status == 409 ]]
+    jq -e '.code=="idempotency_conflict"' "$scratch/problem" >/dev/null
+    local rows
+    rows=$(compose exec -T db psql -At -U orders_app -d orders -v ON_ERROR_STOP=1 \
+        -c "SELECT id, json_build_array(product_id, title, unit_price_minor, currency) FROM public.drafts WHERE buyer_id='demo-buyer' AND request_key='$key'")
+    [[ $rows == "$id|"* && $rows != *$'\n'* ]]
+    if [[ ! -e $saved.row ]]; then printf '%s\n' "$rows" >"$saved.row"; fi
+    [[ $rows == "$(<"$saved.row")" ]]
+    echo "Verified $1 draft $id and rejected conflicting reuse"
+}
 if [[ $mode == matrix ]]; then
-    export SMOKE_KEY="$project" CATALOG_IMAGE ORDERS_IMAGE
+    export CATALOG_IMAGE=${OLD_CATALOG:?} ORDERS_IMAGE=${OLD_ORDERS:?}
+    start_pair
+    check_draft BeforeUpgrade
+    for svc in catalog orders; do
+        just migrate "$svc"
+        just migrate "$svc"
+        check_draft BeforeUpgrade
+    done
+    seed_catalog .
+    last_catalog_image=$CATALOG_IMAGE
+    last_catalog_id=$(compose ps -q catalog)
     for pair in old-old old-new old-old new-old new-new new-old old-old; do
-        CATALOG_IMAGE=${OLD_CATALOG:?set OLD_CATALOG}
-        ORDERS_IMAGE=${OLD_ORDERS:?set OLD_ORDERS}
-        if [[ $pair == new-* ]]; then CATALOG_IMAGE=${NEW_CATALOG:-shop-catalog:local}; fi
-        if [[ $pair == *-new ]]; then ORDERS_IMAGE=${NEW_ORDERS:-shop-orders:local}; fi
+        CATALOG_IMAGE=$OLD_CATALOG
+        ORDERS_IMAGE=$OLD_ORDERS
+        if [[ $pair == new-* ]]; then CATALOG_IMAGE=${NEW_CATALOG:?}; fi
+        if [[ $pair == *-new ]]; then ORDERS_IMAGE=${NEW_ORDERS:?}; fi
         echo "Pair $pair $CATALOG_IMAGE $ORDERS_IMAGE"
         start_pair
         current_catalog=$(compose ps -q catalog)
@@ -90,32 +136,18 @@ if [[ $mode == matrix ]]; then
         fi
         last_catalog_id=$current_catalog
         last_catalog_image=$CATALOG_IMAGE
-        go test -count=1 -v -tags smoke ./tests/smoke | tee "$scratch/receipt"
-        id=$(sed -n 's/^SMOKE_ID=//p' "$scratch/receipt")
-        [[ -n $id && ${first_id:-$id} == "$id" ]]
-        first_id=$id
-        snapshot=$(sed -n 's/^SMOKE_SNAPSHOT=//p' "$scratch/receipt")
-        [[ -n $snapshot && ${first_response:-$snapshot} == "$snapshot" ]]
-        first_response=$snapshot
-        persisted=$(compose exec -T db psql -At -U orders_app -d orders -v ON_ERROR_STOP=1 \
-            -c "SELECT id, product_id, title, unit_price_minor, currency FROM public.drafts WHERE buyer_id='demo-buyer' AND request_key='$project'")
-        [[ $persisted == "$id|"* && ${first_snapshot:-$persisted} == "$persisted" ]]
-        first_snapshot=$persisted
-        if [[ $pair == new-new || -s "$scratch/candidate" ]]; then
-            SMOKE_KEY="$project-upgrade" go test -count=1 -v -tags smoke ./tests/smoke | tee "$scratch/after"
-            replay_id=$(sed -n 's/^SMOKE_ID=//p' "$scratch/after")
-            [[ -n $replay_id && $replay_id != "$id" ]]
-            if [[ ! -s "$scratch/candidate" ]]; then
-                grep '^SMOKE_' "$scratch/after" > "$scratch/candidate"
-            fi
-            grep '^SMOKE_' "$scratch/after" | cmp "$scratch/candidate" -
-        fi
+        check_draft BeforeUpgrade
+        if [[ $pair == old-new || -e $scratch/Mixed ]]; then check_draft Mixed; fi
+        if [[ $pair == new-new || -e $scratch/Candidate ]]; then check_draft Candidate; fi
+        go test -count=1 -v -tags smoke ./tests/smoke
         if [[ ${CHECK_TITLE_UPGRADE:-0} == 1 ]]; then
             export EXPECT_TITLE="Tea"
             if [[ $pair == new-new ]]; then EXPECT_TITLE="Tea 100 g"; fi
         fi
         go test -count=1 -v -tags integration ./tests/contract
     done
+    compose stop -t 18 catalog
+    for generation in BeforeUpgrade Mixed Candidate; do check_draft "$generation"; done
     exit 0
 fi
 
