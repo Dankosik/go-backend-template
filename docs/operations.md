@@ -17,6 +17,20 @@ The pool parses the DSN first. A valid `pool_max_conns` in the DSN is then overr
 
 On the admin address, `GET /livez` checks that the process can respond. `GET /readyz` gives the service 500 ms to check its own database. Catalog checks column access. [Orders](../services/orders/README.md) checks write mode and query plans. Readiness drops during shutdown. Startup checks can fail before ports open. A `503` from `/readyz` means the request reached a running process.
 
+## Settings shared by Catalog and Orders
+
+| Variable | Requirement or default |
+|---|---|
+| `APP_ENV` | Required. Use `local` for the demo. Only Catalog supports `production`. |
+| `DATABASE_URL` | Service-specific DSN with application privileges. |
+| `DB_MAX_CONNS` | Default 10, range 1–1024. Keep DSN options `pool_min_conns` and `pool_min_idle_conns` at zero for bounded startup. |
+| `LOG_LEVEL`, `SERVICE_VERSION` | Default to `info` and `dev`. Version appears in logs and telemetry. |
+| `STARTUP_TIMEOUT`, `SHUTDOWN_TIMEOUT` | Default to 5s and 10s. Positive durations up to 5m. |
+| `READINESS_DRAIN_DELAY` | Optional route withdrawal time, default zero. Must be nonnegative and shorter than `SHUTDOWN_TIMEOUT`. |
+| `MAX_IN_FLIGHT` | Optional nonblocking public handler limit per process. Leave unset or empty for unlimited, otherwise set a decimal integer from 1 to 1000000. |
+| `TLS_CA_FILE`, `TLS_CERT_FILE`, `TLS_KEY_FILE` | Supply all three paths for gRPC mTLS. Only local mode permits omitting all three. |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | Base OTLP/HTTP URL. An empty value disables export and pool metric registration. |
+
 ## Overload and handler failures
 
 Set `MAX_IN_FLIGHT` separately for each process, based on the workload and available downstream capacity. Unset or empty keeps the previous unlimited behavior. Each public HTTP stack or unary gRPC server gets a single limit shared across connections. Admission happens before application work and does not wait for a slot. This does not cap open sockets or gRPC message decoding. Admin probes use separate handlers and can still fail when their database pool is busy.
@@ -26,6 +40,10 @@ On overload Orders returns `503 overloaded` and Catalog returns `RESOURCE_EXHAUS
 An application handler panic logs a fixed error event. Orders can still send `500 internal_error` before committing a response. After headers or a flush the transport aborts the response. A committed draft can survive either failure. Catalog returns `INTERNAL` on a unary handler panic. This policy covers the handler goroutine only. Never put request values in panic diagnostics.
 
 ## Troubleshooting
+
+If `/readyz` succeeds but new drafts fail, inspect the unique constraint and index on `(buyer_id, request_key)`. Planning the insert can succeed with a deferrable constraint that fails at execution time. Check actual writes on a disposable migrated database.
+
+Rotate TLS credentials by first distributing the overlapping trust bundle. Restart instances in stages, verify both old and new peers, then rotate leaf certificates and restart again. Keep the old trust roots until rollback to the old certificates is no longer needed. Rehearse gRPC, PostgreSQL and OTLP separately. The examples load TLS material at startup.
 
 Shutdown steps run in order under one deadline. A `forcing request shutdown` warning precedes forced interruption. On total budget exhaustion, the error names the active step (`requests`, `catalog client`, `database` or `telemetry`) and its elapsed time. The process exits unsuccessfully even when cleanup remains blocked.
 

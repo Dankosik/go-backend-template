@@ -4,6 +4,8 @@ Template tags identify source snapshots. Track deployed service versions separat
 
 ## Unreleased
 
+- Review updates to a generated HTTP project with `just upgrade-project <path> <original-service>`. The target checkout generates a private patch and detects conflicts without modifying the product.
+
 - The version matrix holds both Orders versions at the same insert and checks the winning record through rollback. Use `just rehearse <plan.json>` with four locally available registry digests to test independent release baselines.
 
 - Add independently built commands under `services/<owner>/cmd/<binary>`. Each extra command needs its own image scenario. Existing primary names and service migrations stay unchanged.

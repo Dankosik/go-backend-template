@@ -1,5 +1,7 @@
 # HTTP services
 
+For updates, review `TEMPLATE_REVISION` and run `just upgrade-project /path/to/this/project <original-service>` from the new trusted template checkout. Review the three-way merge and test the patch on a branch before accepting the new revision. Port applicable starter changes to additional services separately.
+
 The primary command lives under `services/<name>/cmd/<name>`. For an extra command add `services/<name>/cmd/<binary>` with a main package and its own `smoke.sh`. Pass the binary as the second argument to `just build`, `just image` or `just run`. Extra outputs use `<name>.<binary>`.
 
 Use synthetic data on loopback. Install the tools pinned in `mise.toml`, Docker with Buildx, Bash, curl, OpenSSL, ShellCheck and a C compiler for race tests. Review the files, initialize a new Git repository and commit the starting tree. Activate mise or prefix recipes with `mise exec --`.

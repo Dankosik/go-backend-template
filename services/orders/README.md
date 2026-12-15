@@ -4,7 +4,7 @@ Orders owns [POST /orders](../../api/http/orders.md) and immutable `public.draft
 
 Follow the [root quickstart](../../README.md). A new draft needs Catalog. A confirmed replay needs only the Orders database. Run `go test ./services/orders/internal/orders` for business rules.
 
-The defaults are `HTTP_ADDR=127.0.0.1:8080`, `ADMIN_ADDR=127.0.0.1:8082` and `CATALOG_TARGET=127.0.0.1:9090`. Supply a host and port for Catalog. The request budget (`REQUEST_TIMEOUT=2s`) must exceed the RPC budget (`CATALOG_TIMEOUT=500ms`). The client reserves half the remaining request time, up to 100 ms, for persistence. See [shared settings](../catalog/README.md).
+The defaults are `HTTP_ADDR=127.0.0.1:8080`, `ADMIN_ADDR=127.0.0.1:8082` and `CATALOG_TARGET=127.0.0.1:9090`. Supply a host and port for Catalog. The request budget (`REQUEST_TIMEOUT=2s`) must exceed the RPC budget (`CATALOG_TIMEOUT=500ms`). The client reserves half the remaining request time, up to 100 ms, for persistence. See [shared settings](../../docs/operations.md#settings-shared-by-catalog-and-orders).
 
 With mTLS, Orders verifies the Catalog server certificate against the host in `CATALOG_TARGET`. Local HTTP requests share one synthetic buyer, `demo-buyer`. Orders only starts under `APP_ENV=local`.
 

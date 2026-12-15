@@ -16,6 +16,9 @@ doctor: _tools
 new-project module name destination:
     @bash dev/new-project.sh "$1" "$2" "$3"
 
+upgrade-project project name:
+    @bash dev/upgrade-project.sh "$1" "$2"
+
 check-starter:
     @bash dev/check-starter.sh
 
