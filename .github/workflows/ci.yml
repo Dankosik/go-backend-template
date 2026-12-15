@@ -36,7 +36,6 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
-          CHECK_JOBS: "2"
         run: |
           just pr "$BASE"
           printf '%s\n' "$PR_HEAD" >bin/evidence/head-sha
@@ -60,27 +59,3 @@ jobs:
           path: bin/evidence/
           if-no-files-found: error
           retention-days: 7
-      - name: Compare full and quick checks on the shop and generated services
-        if: github.event_name == 'pull_request'
-        run: |-
-          set -euo pipefail
-          if ! command -v hyperfine >/dev/null; then
-            sudo apt-get -qq update
-            sudo apt-get install -y --no-install-recommends hyperfine
-          fi
-          hyperfine --version
-          nproc
-          measure() {
-            echo "Benchmark $1"
-            hyperfine --warmup 3 --runs 4 --export-json "$RUNNER_TEMP/$1.json" \
-              'env CHECK_JOBS=1 just check' 'env CHECK_JOBS=2 just check' 'just quick'
-            jq -c --arg project "$1" '.results[] | {project:$project, command, median:(.median // .summary.time_wall_clock.median), seconds:(.times // [.measurements[].time_wall_clock.value])}' "$RUNNER_TEMP/$1.json"
-          }
-          measure shop
-          just new-project example.org/product profiles "$RUNNER_TEMP/timing-starter"
-          cd "$RUNNER_TEMP/timing-starter"
-          git init -q -b main
-          git add .
-          just add-service billing-api
-          git add .
-          measure starter
