@@ -2,7 +2,7 @@
 
 Template tags identify source snapshots. Track deployed service versions separately.
 
-## 1.3.0 · Unreleased
+## 1.3.0 · 2026-12-15
 
 - OTLP/HTTP supports private roots, client certificates, per-signal deadlines and a trusted optional instance ID. Redirects remain disabled. Review [collector settings](internal/platform/observe/README.md) before upgrading. Invalid effective settings now fail startup.
 - Admin probes stay live through the public drain. Workers can use `server.ListenAdmin` on its own. Optional `READINESS_DRAIN_DELAY` counts against the shared shutdown deadline. Flush telemetry before closing the database pool.
