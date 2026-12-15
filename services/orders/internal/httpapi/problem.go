@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 
@@ -12,6 +13,10 @@ import (
 
 func invalidRequest(ctx context.Context, w http.ResponseWriter) {
 	problem(ctx, w, 400, "invalid_request", "Provide a valid idempotency key and order document.")
+}
+
+func bodyTooLarge(ctx context.Context, w http.ResponseWriter) {
+	problem(ctx, w, 413, "body_too_large", fmt.Sprintf("Limit the request body to %d bytes.", bodyLimit))
 }
 
 func serviceError(ctx context.Context, w http.ResponseWriter, err error) {

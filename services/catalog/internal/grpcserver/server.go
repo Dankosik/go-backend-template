@@ -32,8 +32,7 @@ func New(svc Lookup) *Server { return &Server{svc: svc} }
 func (s *Server) GetProduct(ctx context.Context, req *catalogv1.GetProductRequest) (*catalogv1.GetProductResponse, error) {
 	id := req.GetProductId()
 	if !catalog.ValidProductID(id) {
-		slog.InfoContext(ctx, "invalid_product_id")
-		return nil, status.Error(codes.InvalidArgument, "invalid product ID")
+		return nil, lookupError(ctx, catalog.ErrInvalidProductID)
 	}
 	if err := requestError(ctx); err != nil {
 		return nil, err
@@ -43,23 +42,7 @@ func (s *Server) GetProduct(ctx context.Context, req *catalogv1.GetProductReques
 		return nil, ctxErr
 	}
 	if err != nil {
-		switch {
-		case errors.Is(err, context.Canceled):
-			slog.InfoContext(ctx, "request_canceled")
-			return nil, status.Error(codes.Canceled, "lookup canceled")
-		case errors.Is(err, context.DeadlineExceeded):
-			slog.WarnContext(ctx, "deadline_exceeded")
-			return nil, status.Error(codes.DeadlineExceeded, "lookup deadline exceeded")
-		case errors.Is(err, catalog.ErrInvalidProductID):
-			slog.InfoContext(ctx, "invalid_product_id")
-			return nil, status.Error(codes.InvalidArgument, "invalid product ID")
-		case errors.Is(err, catalog.ErrProductNotFound):
-			slog.InfoContext(ctx, "product_not_found")
-			return nil, status.Error(codes.NotFound, "product not found")
-		default:
-			slog.WarnContext(ctx, "catalog_unavailable")
-			return nil, status.Error(codes.Unavailable, "catalog unavailable")
-		}
+		return nil, lookupError(ctx, err)
 	}
 	slog.InfoContext(ctx, "published product read")
 	result := &catalogv1.GetProductResponse{
@@ -70,6 +53,26 @@ func (s *Server) GetProduct(ctx context.Context, req *catalogv1.GetProductReques
 		result.DisplayTitle = &p.DisplayTitle
 	}
 	return result, nil
+}
+
+func lookupError(ctx context.Context, err error) error {
+	switch {
+	case errors.Is(err, context.Canceled):
+		slog.InfoContext(ctx, "request_canceled")
+		return status.Error(codes.Canceled, "lookup canceled")
+	case errors.Is(err, context.DeadlineExceeded):
+		slog.WarnContext(ctx, "deadline_exceeded")
+		return status.Error(codes.DeadlineExceeded, "lookup deadline exceeded")
+	case errors.Is(err, catalog.ErrInvalidProductID):
+		slog.InfoContext(ctx, "invalid_product_id")
+		return status.Error(codes.InvalidArgument, "invalid product ID")
+	case errors.Is(err, catalog.ErrProductNotFound):
+		slog.InfoContext(ctx, "product_not_found")
+		return status.Error(codes.NotFound, "product not found")
+	default:
+		slog.WarnContext(ctx, "catalog_unavailable")
+		return status.Error(codes.Unavailable, "catalog unavailable")
+	}
 }
 
 func requestError(ctx context.Context) error {

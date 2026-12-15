@@ -63,7 +63,7 @@ func New(svc Creator, buyerID string, timeout time.Duration) http.Handler {
 			return
 		}
 		if r.ContentLength > bodyLimit {
-			problem(ctx, w, 413, "body_too_large", "Limit the request body to 16384 bytes.")
+			bodyTooLarge(ctx, w)
 			return
 		}
 		data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, bodyLimit))
@@ -71,7 +71,7 @@ func New(svc Creator, buyerID string, timeout time.Duration) http.Handler {
 			var tooLarge *http.MaxBytesError
 			switch {
 			case errors.As(err, &tooLarge):
-				problem(ctx, w, 413, "body_too_large", "Limit the request body to 16384 bytes.")
+				bodyTooLarge(ctx, w)
 			case errors.Is(err, os.ErrDeadlineExceeded), ctx.Err() != nil:
 				problem(ctx, w, 408, "request_timeout", "The request body was not received in time.")
 			default:
