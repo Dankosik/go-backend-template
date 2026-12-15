@@ -46,7 +46,7 @@ jobs:
           BASE: ${{ github.event.before || github.sha }}
         run: |
           if [[ "$BASE" =~ ^0{40}$ ]]; then
-            echo "First push of a new branch. Establishing initial schema baseline."
+            echo "First push of a new branch. Using the checked-out revision as baseline."
             BASE="$GITHUB_SHA"
           fi
           shellcheck dev/*.sh

@@ -5,6 +5,7 @@ export GOTOOLCHAIN := "local"
 
 _tools:
     go version
+    @v=$(go env GOVERSION); grep -Fxq "go = \"${v#go}\"" mise.toml && grep -Fq " golang:${v#go}-" build/Dockerfile || { echo "Align $v on PATH with the Go pins in mise.toml and build/Dockerfile." >&2; exit 1; }
     go env GOMODCACHE GOCACHE
     just --version
     golangci-lint --version
@@ -16,9 +17,6 @@ _tools:
 
 add-service name:
     @bash dev/new-service.sh "$1"
-
-run name command="":
-    @bash dev/service.sh run "$1" "$2"
 
 test name:
     @bash dev/service.sh test "$1"

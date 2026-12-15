@@ -62,20 +62,27 @@ reset_smoke() {
     done
 }
 
-if [[ ${BASH_SOURCE[0]} != "$0" ]]; then return; fi
+select_local_service() {
+    [[ ${APP_ENV-local} == local ]] || fail "Local recipes require APP_ENV=local or unset."
+    export APP_ENV=local
+    service_targets "$1" "${2:-$1}"
+}
 
 build_service() {
     mkdir -p bin
     go build -mod=readonly -trimpath -o "bin/$1" "./services/${1%%.*}/cmd/${1#*.}"
 }
 
+run_service() {
+    build_service "$1"
+    exec "./bin/$1"
+}
+
+if [[ ${BASH_SOURCE[0]} != "$0" ]]; then return; fi
+
 case $1 in
     check) service_targets; exit ;;
     images|scan) service_targets ;;
-    run|migrate)
-        [[ ${APP_ENV-local} == local ]] || fail "Local recipes require APP_ENV=local or unset."
-        export APP_ENV=local
-        service_targets "$2" "${3:-$2}" ;;
     build|image|test) service_targets "$2" "${3:-$2}" ;;
     *) exit 2 ;;
 esac
@@ -97,21 +104,5 @@ for target in "${targets[@]}"; do
                 --image-src docker "$(image_tag "$target")" ;;
         test) go test -count=1 "./services/$name/..." ;;
         build) build_service "$target" ;;
-        run|migrate)
-            migrations="services/$name/migrations"
-            if [[ -d $migrations ]]; then
-                port=${DB_PORT:-55432}
-                [[ $port =~ ^[0-9]+$ ]] || fail "Expected a numeric DB_PORT."
-                if [[ $1 == migrate ]]; then
-                    export GOOSE_DRIVER=postgres
-                    export GOOSE_DBSTRING="postgres://${name}_migrator:${name}_migrator@127.0.0.1:$port/$name?sslmode=disable"
-                    exec goose -dir "$migrations" up
-                fi
-                export DATABASE_URL="postgres://${name}_app:${name}_app@127.0.0.1:$port/$name?sslmode=disable"
-            elif [[ $1 == migrate ]]; then
-                fail "No migrations for $name."
-            fi
-            build_service "$target"
-            exec "./bin/$target" ;;
     esac
 done
