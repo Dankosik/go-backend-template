@@ -59,14 +59,15 @@ func New(svc Creator, authorize AuthorizeCreateOrReplay, timeout time.Duration) 
 			return
 		}
 		buyerID, err := authorize(r.WithContext(ctx))
-		switch {
-		case ctx.Err() != nil:
-			serviceError(ctx, w, ctx.Err())
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			serviceError(ctx, w, ctxErr)
 			return
-		case errors.Is(err, ErrAccessDenied):
+		}
+		if errors.Is(err, ErrAccessDenied) {
 			problem(ctx, w, 403, "forbidden", "You cannot create or replay this order.")
 			return
-		case err != nil || !orders.ValidRequestToken(buyerID):
+		}
+		if err != nil || !orders.ValidRequestToken(buyerID) {
 			problem(ctx, w, 503, "authorization_unavailable", "Order access could not be verified.")
 			return
 		}

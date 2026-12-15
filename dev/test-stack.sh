@@ -100,7 +100,8 @@ check_draft() {
     fi
     cmp "$saved" "$scratch/draft" || { echo "Replay changed for $1" >&2; exit 1; }
     status=$(curl -sS --max-time 5 -o "$scratch/problem" -w '%{http_code}' "${headers[@]}" \
-        -d '{"product_id":"p1","expected_price_minor":1249,"currency":"RUB"}' "$url")
+        -H 'X-Buyer-ID: header-buyer' \
+        -d '{"product_id":"p1","expected_price_minor":1249,"currency":"RUB"}' "$url?buyer_id=query-buyer")
     [[ $status == 409 ]]
     jq -e '.code=="idempotency_conflict"' "$scratch/problem" >/dev/null
     local rows

@@ -257,11 +257,18 @@ func checkSafeProblem(t *testing.T, w *httptest.ResponseRecorder, logs *bytes.Bu
 	t.Helper()
 	detail := checkProblem(t, w, status, code)
 	var event struct {
-		Msg    string
-		Status int
+		Msg, Level string
+		Status     int
 	}
-	if err := json.Unmarshal(logs.Bytes(), &event); err != nil || event.Msg != code || event.Status != status {
-		t.Fatalf("expected one %q event with status %d, got %s", code, status, logs)
+	level := "INFO"
+	switch status {
+	case 500:
+		level = "ERROR"
+	case 502, 503, 504:
+		level = "WARN"
+	}
+	if err := json.Unmarshal(logs.Bytes(), &event); err != nil || event.Msg != code || event.Status != status || event.Level != level {
+		t.Fatalf("expected one %s %q event with status %d, got %s", level, code, status, logs)
 	}
 	for _, out := range []string{logs.String(), w.Body.String(), fmt.Sprint(w.Header())} {
 		if strings.Contains(out, canary) || strings.Contains(out, "goroutine ") {
