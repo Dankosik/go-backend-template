@@ -1,6 +1,6 @@
 # Service boundaries
 
-One Go module lets a team change a shared package and test all its callers in one PR. Each service has a command in `services/<name>/cmd/<name>`, its own process and image, and an independent release cycle. Revisit the module boundary if teams need separate source access, incompatible dependencies or a public Go SDK.
+One Go module lets a team change a shared package and test all its callers in one PR. Each service has a primary command in `services/<name>/cmd/<name>` and may have additional commands. Each command has its own process, image and release cycle. Revisit the module boundary if teams need separate source access, incompatible dependencies or a public Go SDK.
 
 | Owner | Owns | Boundary |
 |---|---|---|

@@ -16,7 +16,7 @@ if [[ -n $(git ls-files --others --exclude-standard) ]]; then
     exit 1
 fi
 go version >"$dest/toolchain"
-for name in "${services[@]}"; do
+for name in "${targets[@]}"; do
     image=$(image_id "$name")
     if [[ ! -s bin/smoke/$name.image || $(<"bin/smoke/$name.image") != "$image" ]]; then
         echo "Run just smoke on the current $name image before collecting evidence." >&2
@@ -28,7 +28,7 @@ for name in "${services[@]}"; do
     fi
     docker image inspect --format '{{.Id}} {{.Os}}/{{.Architecture}}' "$image" >"$dest/$name.image"
     trivy image --image-src docker --format cyclonedx --output "$dest/$name.cdx.json" "$image"
-    if [[ -d "services/$name/migrations" ]]; then
+    if [[ $name != *.* && -d "services/$name/migrations" ]]; then
         git archive --format=tar "$source_sha" "services/$name/migrations" >"$dest/$name-migrations.tar"
         shasum -a 256 "$dest/$name-migrations.tar" >"$dest/$name-migrations.sha256"
     fi
