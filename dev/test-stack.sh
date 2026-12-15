@@ -4,7 +4,10 @@ mode=${1:?integration or smoke}
 case $mode in integration|smoke|matrix) ;; *) exit 2 ;; esac
 project="gbt-$(openssl rand -hex 8)"
 scratch=$(mktemp -d)
-export CERTS_DIR="$scratch" DB_PORT=0 OTEL_PORT=0
+export CERTS_DIR="$scratch" SMOKE_STATE="$scratch" SMOKE_PROJECT="$project" DB_PORT=0 OTEL_PORT=0
+SMOKE_USER="$(id -u):$(id -g)"
+export SMOKE_USER
+mkdir "$scratch/otlp"
 compose() {
     docker compose -p "$project" -f dev/compose.yaml -f dev/test.yaml "$@"
 }
@@ -16,10 +19,12 @@ cleanup() {
     exit "$status"
 }
 trap cleanup EXIT
+refresh_db_port() {
+    DB_PORT=$(compose port db 5432)
+    DB_PORT=${DB_PORT##*:}
+}
 compose up --wait --wait-timeout 60 -d db
-DB_PORT=$(compose port db 5432)
-DB_PORT=${DB_PORT##*:}
-export DB_PORT
+refresh_db_port
 if [[ $mode == integration ]]; then
     GOOSE_DRIVER=postgres GOOSE_DBSTRING="postgres://catalog_migrator:catalog_migrator@127.0.0.1:$DB_PORT/catalog?sslmode=disable" \
         goose -dir services/catalog/migrations up-to 1
@@ -86,40 +91,18 @@ start_pair() {
     wait_ready "$CATALOG_ADMIN_URL"
     wait_ready "$ORDERS_ADMIN_URL"
 }
-check_draft() {
-    local key="$project-$1" saved="$scratch/$1" status
-    local url="$ORDERS_URL/orders"
-    local headers=(-H "Idempotency-Key: $key" -H 'Content-Type: application/json')
-    status=$(curl -sS --max-time 5 -o "$scratch/draft" -w '%{http_code}' "${headers[@]}" \
-        -d '{"product_id":"p1","expected_price_minor":1250,"currency":"RUB"}' "$url")
-    [[ $status == 201 ]]
-    local id
-    id=$(jq -er '.id | select(type=="string" and length>0)' "$scratch/draft")
-    if [[ ! -e $saved ]]; then
-        cp "$scratch/draft" "$saved"
-    fi
-    cmp "$saved" "$scratch/draft" || { echo "Replay changed for $1" >&2; exit 1; }
-    status=$(curl -sS --max-time 5 -o "$scratch/problem" -w '%{http_code}' "${headers[@]}" \
-        -H 'X-Buyer-ID: header-buyer' \
-        -d '{"product_id":"p1","expected_price_minor":1249,"currency":"RUB"}' "$url?buyer_id=query-buyer")
-    [[ $status == 409 ]]
-    jq -e '.code=="idempotency_conflict"' "$scratch/problem" >/dev/null
-    local rows
-    rows=$(compose exec -T db psql -At -U orders_app -d orders -v ON_ERROR_STOP=1 \
-        -c "SELECT id, json_build_array(product_id, title, unit_price_minor, currency) FROM public.drafts WHERE buyer_id='demo-buyer' AND request_key='$key'")
-    [[ $rows == "$id|"* && $rows != *$'\n'* ]]
-    if [[ ! -e $saved.row ]]; then printf '%s\n' "$rows" >"$saved.row"; fi
-    [[ $rows == "$(<"$saved.row")" ]]
-    echo "Verified $1 draft $id and rejected conflicting reuse"
+run_smoke() {
+    SMOKE_PHASE="$1" go test -count=1 -tags smoke -v ./tests/smoke
 }
 if [[ $mode == matrix ]]; then
     export CATALOG_IMAGE=${OLD_CATALOG:?} ORDERS_IMAGE=${OLD_ORDERS:?}
     start_pair
-    check_draft BeforeUpgrade
+    export MATRIX_DRAFTS=BeforeUpgrade
+    MATRIX_NEW_DRAFT=BeforeUpgrade run_smoke drafts
     for svc in catalog orders; do
         just migrate "$svc"
         just migrate "$svc"
-        check_draft BeforeUpgrade
+        MATRIX_NEW_DRAFT="" run_smoke drafts
     done
     seed_catalog .
     last_catalog_image=$CATALOG_IMAGE
@@ -137,10 +120,11 @@ if [[ $mode == matrix ]]; then
         fi
         last_catalog_id=$current_catalog
         last_catalog_image=$CATALOG_IMAGE
-        check_draft BeforeUpgrade
-        if [[ $pair == old-new || -e $scratch/Mixed ]]; then check_draft Mixed; fi
-        if [[ $pair == new-new || -e $scratch/Candidate ]]; then check_draft Candidate; fi
-        go test -count=1 -v -tags smoke ./tests/smoke
+        new_draft=
+        if [[ $pair == old-new ]]; then new_draft=Mixed; fi
+        if [[ $pair == new-new ]]; then new_draft=Candidate; fi
+        if [[ -n $new_draft ]]; then MATRIX_DRAFTS+=" $new_draft"; fi
+        MATRIX_NEW_DRAFT="$new_draft" run_smoke pair
         if [[ ${CHECK_TITLE_UPGRADE:-0} == 1 ]]; then
             export EXPECT_TITLE="Tea"
             if [[ $pair == new-new ]]; then EXPECT_TITLE="Tea 100 g"; fi
@@ -148,7 +132,7 @@ if [[ $mode == matrix ]]; then
         go test -count=1 -v -tags integration ./tests/contract
     done
     compose stop -t 18 catalog
-    for generation in BeforeUpgrade Mixed Candidate; do check_draft "$generation"; done
+    MATRIX_NEW_DRAFT="" run_smoke drafts
     exit 0
 fi
 
@@ -193,7 +177,7 @@ wait_ready "$ORDERS_ADMIN_URL"
 [[ $(orders_sql "SELECT count(*) FROM public.drafts WHERE buyer_id='probe'") == 0 ]]
 echo "Readiness follows transaction mode, INSERT permission and idempotency constraint."
 export SMOKE_KEY="$project"
-go test -count=1 -tags smoke -v ./tests/smoke
+run_smoke services
 post() {
     curl --silent --show-error --max-time 20 -o "$scratch/body" -w '%{http_code}' \
         -A "$private_marker" \
@@ -243,84 +227,25 @@ for admin in "$CATALOG_ADMIN_URL" "$ORDERS_ADMIN_URL"; do
     curl -fsS "$admin/livez"
 done
 compose start db
+refresh_db_port
 wait_ready "$CATALOG_ADMIN_URL"
 wait_ready "$ORDERS_ADMIN_URL"
 [[ $(post "$SMOKE_KEY") == 201 ]]
 cmp "$scratch/body" "$scratch/saved"
-wait_lock() {
-    local until_second=$((SECONDS+8))
-    until [[ $(orders_sql "SELECT count(*) FROM pg_locks WHERE relation='public.drafts'::regclass AND $1") -gt 0 ]]; do
-        (( SECONDS < until_second )) || return 1
-        sleep .1
-    done
-}
-orders_port() {
-    compose exec -T db env LC_ALL=C timeout 2 bash -c 'exec 3<>/dev/tcp/orders/8080'
-}
 test_shutdown() {
-    local scenario=$1 container locker request until_second
-    container=$(compose ps -q orders)
-    compose exec -T db psql -U orders_migrator -d orders -v ON_ERROR_STOP=1 <"$scratch/lock" &
-    locker=$!
-    exec 3>"$scratch/lock"
-    printf "SET idle_in_transaction_session_timeout='30s'; BEGIN; LOCK public.drafts IN SHARE MODE;\n" >&3
-    wait_lock "mode='ShareLock' AND granted"
-    post "$project-$scenario" >"$scratch/status" 2>"$scratch/post.err" &
-    request=$!
-    wait_lock "mode='RowExclusiveLock' AND NOT granted"
-    orders_port
-    docker kill --signal TERM "$container" >/dev/null
-    until_second=$((SECONDS+5))
-    while orders_port 2>"$scratch/port.err"; do
-        (( SECONDS < until_second )) || return 1
-        sleep .1
-    done
-    grep -Fq 'Connection refused' "$scratch/port.err"
-    if [[ $scenario == drain ]]; then
-        printf 'COMMIT;\n' >&3
-    fi
-    until_second=$((SECONDS+12))
-    until [[ $(docker inspect --format '{{.State.Status}}' "$container") == exited ]]; do
-        (( SECONDS < until_second )) || return 1
-        sleep .2
-    done
-    exec 3>&-
-    wait "$locker"
-    if [[ $scenario == drain ]]; then
-        wait "$request"
-        [[ $(cat "$scratch/status") == 201 ]]
-        [[ $(docker inspect --format '{{.State.ExitCode}}' "$container") == 0 ]]
-        echo "In-flight draft returned 201 after SIGTERM and listener closure."
-    else
-        if wait "$request"; then return 1; else
-            case $? in 52|56) ;; *) cat "$scratch/post.err" >&2; return 1 ;; esac
-        fi
-        [[ $(cat "$scratch/status") == 000 ]]
-        [[ $(docker inspect --format '{{.State.ExitCode}}' "$container") == 1 ]]
-        compose logs --no-log-prefix orders >"$scratch/orders.log"
-        grep -Fq 'forced shutdown' "$scratch/orders.log"
-        echo "Holding the INSERT past grace forced shutdown and exit 1."
-    fi
+    ORDERS_CONTAINER=$(compose ps -q orders)
+    export ORDERS_CONTAINER
+    SMOKE_SHUTDOWN="$1" run_smoke shutdown
 }
-mkfifo "$scratch/lock"
 test_shutdown drain
 start_pair
 test_shutdown forced
 compose stop -t 18 catalog
 [[ $(docker inspect --format '{{.State.ExitCode}}' "$(compose ps -a -q catalog)") == 0 ]]
+compose stop -t 10 collector
+[[ $(docker inspect --format '{{.State.ExitCode}}' "$(compose ps -a -q collector)") == 0 ]]
+SMOKE_TRACE="$live_trace" SMOKE_MARKER="$private_marker" run_smoke telemetry
 compose logs --no-log-prefix collector >"$scratch/collector.log"
-for metric in http.server.request.duration rpc.client.call.duration rpc.server.call.duration; do
-    grep -Fq "Name: $metric" "$scratch/collector.log"
-done
-for svc in catalog orders; do
-    awk -v service="$svc" '
-        /service.name: Str\(/ { selected = index($0, "service.name: Str(" service ")") }
-        selected && /Name: pgxpool\.max_connections$/ { max_seen = 1 }
-        selected && /Name: pgxpool\.canceled_acquires$/ { canceled_seen = 1 }
-        END { exit !(max_seen && canceled_seen) }
-    ' "$scratch/collector.log" || { echo "Missing pool metrics for $svc" >&2; exit 1; }
-done
-[[ $(grep -c "Trace ID .*: $live_trace" "$scratch/collector.log") == 3 ]]
 compose logs --no-log-prefix catalog orders >"$scratch/services.log"
 if grep -Fq "$private_marker" "$scratch/collector.log" "$scratch/services.log"; then
     echo "Private marker leaked to telemetry or service logs" >&2

@@ -86,6 +86,7 @@ func TestExportDisabled(t *testing.T) {
 }
 
 func TestTransportTelemetry(t *testing.T) {
+	clearCollectorSettings(t)
 	t.Setenv("OTEL_RESOURCE_ATTRIBUTES", "untrusted.marker="+canary)
 
 	traces, metrics := make(chan []byte, 4), make(chan []byte, 4)
@@ -262,7 +263,7 @@ func TestTransportTelemetry(t *testing.T) {
 }
 
 func TestCanceledShutdownStopsExportWorkers(t *testing.T) {
-
+	clearCollectorSettings(t)
 	synctest.Test(t, func(t *testing.T) {
 		stop, err := observe.Start(t.Context(), "orders", "v1", "http://127.0.0.1:0")
 		if err != nil {
@@ -277,6 +278,7 @@ func TestCanceledShutdownStopsExportWorkers(t *testing.T) {
 }
 
 func TestShutdownDeadline(t *testing.T) {
+	clearCollectorSettings(t)
 	entered, release := make(chan struct{}), make(chan struct{})
 	receiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		close(entered)
@@ -340,6 +342,7 @@ func TestFlushStep(t *testing.T) {
 }
 
 func TestCollectorFailureRedactsDiagnostics(t *testing.T) {
+	clearCollectorSettings(t)
 	receiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { http.Error(w, canary, http.StatusBadRequest) }))
 	defer receiver.Close()
 	var out bytes.Buffer
