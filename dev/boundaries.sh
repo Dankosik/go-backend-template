@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-module=$(go list -m -f '{{.Path}}')
+export GOWORK=off GOTOOLCHAIN=local LC_ALL=C
 full_tags=${1-integration,smoke}
 variants=('')
 if [[ $full_tags == *,* ]]; then
@@ -9,13 +9,41 @@ if [[ $full_tags == *,* ]]; then
     variants+=("${separate[@]}")
 fi
 if [[ -n $full_tags ]]; then variants+=("$full_tags"); fi
-for tags in "${variants[@]}"; do
-    go list -mod=readonly -tags "$tags" -f '{{.ImportPath}} {{join .Imports " "}}
-{{.ImportPath}}#test {{join .TestImports " "}} {{join .XTestImports " "}}' ./... |
-        awk -v root="$module/" '
+
+if [[ ${2:-} == --review ]]; then
+    golangci-lint config verify -c dev/golangci.review.yml
+    for tags in "${variants[@]}"; do
+        echo "Reviewing tags=${tags:-default}"
+        golangci-lint run -c dev/golangci.review.yml --issues-exit-code 0 --build-tags="$tags" ./...
+    done
+    exit 0
+fi
+
+cd -P .
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+golangci-lint config verify -c .golangci.yml
+module=$(go list -m -f '{{.Path}}')
+result=0
+
+analyze_build() {
+    local tags=$1
+    printf 'Checking %s/%s CGO_ENABLED=%s tags=%s\n' "$(go env GOOS)" "$(go env GOARCH)" "$(go env CGO_ENABLED)" "${tags:-default}"
+    go list -mod=readonly -tags="$tags" -f '{{.ImportPath}} {{join .Imports " "}}
+{{.ImportPath}}#test {{join .TestImports " "}} {{join .XTestImports " "}}
+{{range .GoFiles}}{{$.Dir}}/{{.}}
+{{end}}{{range .CgoFiles}}{{$.Dir}}/{{.}}
+{{end}}{{range .TestGoFiles}}{{$.Dir}}/{{.}}
+{{end}}{{range .XTestGoFiles}}{{$.Dir}}/{{.}}
+{{end}}' ./... |
+        awk -v root="$module/" -v dir="$PWD/" -v files="$tmp/selected" '
         function reject() {
             print "Forbidden import: " $1 " -> " $i > "/dev/stderr"
             failed = 1
+        }
+        index($0, dir) == 1 {
+            print substr($0, length(dir)+1) >> files
+            next
         }
         {
             from = substr($1, length(root)+1)
@@ -39,8 +67,23 @@ for tags in "${variants[@]}"; do
             }
         }
         END { exit failed }
-        '
-    if [[ $tags != "$full_tags" ]]; then
-        golangci-lint run --enable-only depguard --build-tags "$tags" ./...
-    fi
+        ' || result=1
+    go vet -mod=readonly -tags="$tags" ./... || result=1
+    golangci-lint run -c .golangci.yml --build-tags="$tags" ./... || result=1
+}
+
+for tags in "${variants[@]}"; do
+    analyze_build "$tags"
 done
+GOOS=linux GOARCH=amd64 CGO_ENABLED=0 analyze_build ''
+
+if [[ -e .git ]]; then
+    git ls-files -z --cached --others --exclude-standard -- '*.go' go.mod '*/go.mod' |
+        while IFS= read -r -d '' file; do
+            if [[ -f $file ]]; then printf '%s\n' "$file"; fi
+        done | sort -u >"$tmp/expected"
+    printf 'go.mod\n' >>"$tmp/selected"
+    sort -u "$tmp/selected" >"$tmp/actual"
+    diff -u "$tmp/expected" "$tmp/actual" || result=1
+fi
+exit "$result"

@@ -81,6 +81,7 @@ func TestOrdersRefusalReadDeadlines(t *testing.T) {
 }
 
 func TestOrdersRejectBeforeUploadCompletes(t *testing.T) {
+	t.Parallel()
 	const (
 		fixed   = "Content-Length: 2\r\n\r\n{"
 		chunked = "Transfer-Encoding: chunked\r\n\r\n2\r\n{"
@@ -126,7 +127,8 @@ func TestOrdersRejectBeforeUploadCompletes(t *testing.T) {
 			s.Config.BaseContext = func(net.Listener) context.Context { return ctx }
 			s.Start()
 			defer s.Close()
-			conn, err := net.DialTimeout("tcp", s.Listener.Addr().String(), time.Second)
+			dialer := net.Dialer{Timeout: time.Second}
+			conn, err := dialer.DialContext(t.Context(), "tcp", s.Listener.Addr().String())
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -1,7 +1,7 @@
 import 'dev/common.just'
 
 extra_go_dirs := ""
-check_tags := ""
+check_tags := "integration,smoke"
 export IMAGE_PREFIX := env_var_or_default("IMAGE_PREFIX", "app")
 
 default:

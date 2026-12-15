@@ -3,7 +3,7 @@ set -euo pipefail
 mode=${1:-smoke}
 case $mode in
     auto)
-        if git diff --quiet "$2" -- dev internal/platform .github build docs/runtime.md go.mod go.sum mise.toml justfile .dockerignore .golangci.yml .gitignore LICENSE AGENTS.md; then
+        if git diff --quiet "$2" -- dev internal/platform .github build docs/runtime.md docs/lint.md go.mod go.sum mise.toml justfile .dockerignore .golangci.yml .gitignore LICENSE AGENTS.md; then
             mode=smoke
         else
             [[ $? == 1 ]] || exit 2

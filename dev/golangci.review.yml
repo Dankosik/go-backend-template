@@ -1,0 +1,36 @@
+version: "2"
+run:
+  relative-path-mode: gomod
+  tests: true
+  modules-download-mode: readonly
+linters:
+  default: none
+  enable:
+    - contextcheck
+    - errcheck
+    - errchkjson
+    - gocritic
+    - gosec
+    - govet
+    - sqlclosecheck
+    - unqueryvet
+  settings:
+    errcheck:
+      check-blank: true
+      verbose: true
+    errchkjson:
+      report-no-exported: true
+    gocritic:
+      disable-all: true
+      enabled-checks: [appendAssign, deferInLoop, evalOrder, returnAfterHttpError]
+    govet:
+      disable-all: true
+      enable: [shadow]
+    unqueryvet:
+      check-tx-leaks: true
+  exclusions:
+    generated: strict
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
