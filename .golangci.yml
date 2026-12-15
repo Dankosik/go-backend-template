@@ -115,6 +115,7 @@ linters:
         - G403
         - G405
         - G407
+        - G602
         - G701
     govet:
       enable:
