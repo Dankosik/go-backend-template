@@ -1,5 +1,7 @@
 # HTTP services
 
+Before deploying, use `docs/runtime.md` to size each service and record its resource budget and rollback configuration.
+
 Use synthetic data on loopback. Install the tools pinned in `mise.toml`, Docker with Buildx, Bash, curl, OpenSSL, ShellCheck and a C compiler for race tests. Review the files, initialize a new Git repository and commit the starting tree. Activate mise or prefix recipes with `mise exec --`.
 
 - Run `just doctor`, `just check` and `just run <name>`. Check the service README and the admin endpoints `/livez` and `/readyz`. Use SIGTERM for shutdown.

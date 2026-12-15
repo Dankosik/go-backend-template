@@ -60,13 +60,11 @@ func Run(ctx context.Context) (err error) {
 		opts = append(opts, grpc.Creds(c.transport))
 	}
 	rpc := grpc.NewServer(opts...)
-	svc := catalog.New(postgres.New(pool))
+	repo := postgres.New(pool)
+	svc := catalog.New(repo)
 	catalogv1.RegisterCatalogServiceServer(rpc, grpcserver.New(svc))
 
-	listeners, err := server.Listen(startup, c.addr, c.AdminAddr, rpc, func(ctx context.Context) error {
-		_, err := pool.Exec(ctx, "SELECT id, title, display_title, unit_price_minor, currency, published FROM public.products LIMIT 0")
-		return err
-	})
+	listeners, err := server.Listen(startup, c.addr, c.AdminAddr, rpc, repo.Ready)
 	if err != nil {
 		rpc.Stop()
 		return err

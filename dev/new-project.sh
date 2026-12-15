@@ -17,9 +17,10 @@ cleanup() {
     rm -rf "$tmp"
 }
 trap cleanup EXIT
-mkdir -p "$tmp"/{.github/workflows,build,dev/http,internal/platform/server}
+mkdir -p "$tmp"/{.github/workflows,build,dev/http,docs,internal/platform/server}
 cp .dockerignore .gitignore AGENTS.md LICENSE go.mod go.sum "$tmp/"
 cp build/Dockerfile "$tmp/build/"
+cp docs/runtime.md "$tmp/docs/"
 cp dev/starter/{README.md,justfile} "$tmp/"
 cp dev/{common.just,service.sh,new-service.sh,smoke.sh,evidence.sh} "$tmp/dev/"
 cp dev/http/{main.go.tmpl,run.go.tmpl,validate_test.go.tmpl,README.md,smoke.sh} "$tmp/dev/http/"

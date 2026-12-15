@@ -19,12 +19,33 @@ cleanup() {
     exit "$status"
 }
 trap cleanup EXIT
+source dev/postgres.sh
 refresh_db_port() {
     DB_PORT=$(compose port db 5432)
     DB_PORT=${DB_PORT##*:}
 }
 compose up --wait --wait-timeout 60 -d db
 refresh_db_port
+provision_databases compose
+verify_database() {
+    local name=$1
+    local check="services/$name/verify.sql"
+    local grants
+    grants=$(compose exec -T db psql -XAt -v ON_ERROR_STOP=1 -U "${name}_app" -d "$name" -c "
+        SELECT NOT has_schema_privilege('public', 'CREATE')
+           AND NOT has_database_privilege(current_database(), 'CREATE')
+           AND NOT EXISTS (SELECT FROM pg_database WHERE datallowconn AND datname <> current_database()
+                           AND has_database_privilege(datname, 'CONNECT'))")
+    [[ $grants == t ]] || fail "Excess application privileges for $name"
+    case $name in catalog|orders) return ;; esac
+    [[ -s $check ]] || fail "Missing application role check: $check"
+    compose exec -T db psql -X -v ON_ERROR_STOP=1 -U "${name}_app" -d "$name" -1 -f - <"$check"
+}
+upgrade_database() {
+    just migrate "$1"
+    just migrate "$1"
+    verify_database "$1"
+}
 if [[ $mode == integration ]]; then
     GOOSE_DRIVER=postgres GOOSE_DBSTRING="postgres://catalog_migrator:catalog_migrator@127.0.0.1:$DB_PORT/catalog?sslmode=disable" \
         goose -dir services/catalog/migrations up-to 1
@@ -35,15 +56,15 @@ seed_catalog() {
     compose exec -T db psql -v ON_ERROR_STOP=1 -U catalog_migrator -d catalog <"$1/dev/postgres/seed-catalog.sql"
 }
 if [[ $mode == matrix ]]; then
-    for svc in catalog orders; do
+    for svc in "${databases[@]}"; do
+        [[ -d ${BASE_DIR:?}/services/$svc/migrations ]] || continue
         GOOSE_DRIVER=postgres GOOSE_DBSTRING="postgres://${svc}_migrator:${svc}_migrator@127.0.0.1:$DB_PORT/$svc?sslmode=disable" \
             goose -dir "${BASE_DIR:?}/services/$svc/migrations" up
     done
     seed_catalog "$BASE_DIR"
 else
-    for svc in catalog orders; do
-        just migrate "$svc"
-        just migrate "$svc"
+    for svc in "${databases[@]}"; do
+        upgrade_database "$svc"
     done
     seed_catalog .
 fi
@@ -99,9 +120,8 @@ if [[ $mode == matrix ]]; then
     start_pair
     export MATRIX_DRAFTS=BeforeUpgrade
     MATRIX_NEW_DRAFT=BeforeUpgrade run_smoke drafts
-    for svc in catalog orders; do
-        just migrate "$svc"
-        just migrate "$svc"
+    for svc in "${databases[@]}"; do
+        upgrade_database "$svc"
         MATRIX_NEW_DRAFT="" run_smoke drafts
     done
     seed_catalog .
@@ -147,6 +167,12 @@ for svc in catalog orders; do
 done
 export EXPECT_TITLE="Tea 100 g"
 go test -count=1 -tags integration -v ./tests/contract
+compose exec -T db psql -v ON_ERROR_STOP=1 -U catalog_migrator -d catalog \
+    -c 'REVOKE SELECT ON public.products FROM catalog_app'
+[[ $(curl -sS --max-time 3 -o /dev/null -w '%{http_code}' "$CATALOG_ADMIN_URL/readyz") == 503 ]]
+compose exec -T db psql -v ON_ERROR_STOP=1 -U catalog_migrator -d catalog \
+    -c 'GRANT SELECT ON public.products TO catalog_app'
+wait_ready "$CATALOG_ADMIN_URL"
 orders_sql() {
     compose exec -T db psql -At -U orders_migrator -d orders -v ON_ERROR_STOP=1 -c "$1"
 }
@@ -256,3 +282,4 @@ echo "Replay, outage recovery and SIGTERM verified."
 mkdir -p bin/smoke
 printf '%s\n' "$CATALOG_IMAGE" >bin/smoke/catalog.image
 printf '%s\n' "$ORDERS_IMAGE" >bin/smoke/orders.image
+SMOKE_NETWORK="${project}_default" bash dev/smoke.sh
