@@ -1,0 +1,12 @@
+[tools]
+go = "1.27.5"
+buf = "1.76.0"
+just = "1.59.0"
+golangci-lint = "2.16.0"
+"aqua:pressly/goose" = "3.30.2"
+"go:golang.org/x/vuln/cmd/govulncheck" = "1.11.0"
+trivy = "0.77.0"
+
+[env]
+GOWORK = "off"
+GOTOOLCHAIN = "local"

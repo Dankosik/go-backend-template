@@ -1,0 +1,120 @@
+package grpcserver_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	catalogv1 "example.com/shop/internal/gen/go/shop/catalog/v1"
+	"example.com/shop/services/catalog/internal/catalog"
+	"example.com/shop/services/catalog/internal/grpcserver"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
+)
+
+type lookupFunc func(context.Context, string) (catalog.Product, error)
+
+func (f lookupFunc) GetProduct(ctx context.Context, id string) (catalog.Product, error) {
+	return f(ctx, id)
+}
+
+func TestPublishedProduct(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	ctx = metadata.NewIncomingContext(ctx, metadata.Pairs("marker", "request"))
+	id := strings.Repeat("a", 124) + "X._-"
+	for _, price := range []int64{0, 1250} {
+		t.Run(fmt.Sprint(price), func(t *testing.T) {
+			srv := grpcserver.New(lookupFunc(func(got context.Context, key string) (catalog.Product, error) {
+				end, ok := got.Deadline()
+				want, _ := ctx.Deadline()
+				if !ok || !end.Equal(want) || key != id || len(metadata.ValueFromIncomingContext(got, "marker")) != 1 {
+					t.Fatalf("lookup lost request ID, deadline or metadata")
+				}
+				return catalog.Product{ProductID: id, Title: "Чай", UnitPriceMinor: price, Currency: "RUB"}, nil
+			}))
+			got, err := srv.GetProduct(ctx, &catalogv1.GetProductRequest{ProductId: id})
+			if err != nil || got.GetProductId() != id || got.GetTitle() != "Чай" || got.GetCurrency() != "RUB" || got.UnitPriceMinor == nil || got.GetUnitPriceMinor() != price {
+				t.Fatalf("reply = %v, %v", got, err)
+			}
+		})
+	}
+}
+
+func TestDisplayTitlePresence(t *testing.T) {
+	for _, title := range []string{"", "Чай 100 г"} {
+		srv := grpcserver.New(lookupFunc(func(context.Context, string) (catalog.Product, error) {
+			return catalog.Product{ProductID: "p1", Title: "Чай", DisplayTitle: title, Currency: "RUB"}, nil
+		}))
+		got, err := srv.GetProduct(t.Context(), &catalogv1.GetProductRequest{ProductId: "p1"})
+		if err != nil || got.GetTitle() != "Чай" || got.GetDisplayTitle() != title || (got.DisplayTitle == nil) != (title == "") {
+			t.Fatalf("display title %q: got %v, error %v", title, got, err)
+		}
+	}
+}
+
+func TestInvalidRequestNeverLooksUp(t *testing.T) {
+	srv := grpcserver.New(lookupFunc(func(context.Context, string) (catalog.Product, error) {
+		t.Fatal("unexpected lookup")
+		return catalog.Product{}, nil
+	}))
+	for _, req := range []*catalogv1.GetProductRequest{nil, {}, {ProductId: "p 1"}, {ProductId: "p/1"}, {ProductId: "p\n"}, {ProductId: "чай"}, {ProductId: strings.Repeat("p", 129)}} {
+		got, err := srv.GetProduct(t.Context(), req)
+		if got != nil || status.Code(err) != codes.InvalidArgument {
+			t.Errorf("request %v: reply = %v, %v", req, got, err)
+		}
+	}
+}
+
+func TestLookupErrors(t *testing.T) {
+	const canary = "sensitive-test-marker"
+	for _, tc := range []struct {
+		err  error
+		code codes.Code
+	}{
+		{catalog.ErrProductNotFound, codes.NotFound}, {catalog.ErrInvalidProductID, codes.InvalidArgument}, {context.DeadlineExceeded, codes.DeadlineExceeded}, {context.Canceled, codes.Canceled}, {errors.New("database failure"), codes.Unavailable},
+	} {
+		t.Run(tc.code.String(), func(t *testing.T) {
+			srv := grpcserver.New(lookupFunc(func(context.Context, string) (catalog.Product, error) {
+				return catalog.Product{ProductID: "partial"}, fmt.Errorf("%s: %w", canary, tc.err)
+			}))
+			got, err := srv.GetProduct(t.Context(), &catalogv1.GetProductRequest{ProductId: "p1"})
+			if got != nil || status.Code(err) != tc.code || strings.Contains(err.Error(), canary) {
+				t.Fatalf("reply = %v, %v", got, err)
+			}
+		})
+	}
+}
+
+func TestCanceledRequest(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	srv := grpcserver.New(lookupFunc(func(context.Context, string) (catalog.Product, error) {
+		t.Fatal("unexpected lookup")
+		return catalog.Product{}, nil
+	}))
+	got, err := srv.GetProduct(ctx, &catalogv1.GetProductRequest{ProductId: "p1"})
+	if got != nil || status.Code(err) != codes.Canceled {
+		t.Fatalf("reply = %v, %v", got, err)
+	}
+}
+
+func TestCancellationDuringLookup(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	srv := grpcserver.New(lookupFunc(func(child context.Context, _ string) (catalog.Product, error) {
+		cancel()
+		if child.Err() != context.Canceled {
+			t.Fatal("lookup lost request cancellation")
+		}
+		return catalog.Product{}, errors.New("read interrupted")
+	}))
+	got, err := srv.GetProduct(ctx, &catalogv1.GetProductRequest{ProductId: "p1"})
+	if got != nil || status.Code(err) != codes.Canceled {
+		t.Fatalf("reply = %v, %v", got, err)
+	}
+}

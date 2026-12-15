@@ -1,0 +1,30 @@
+version: "2"
+linters:
+  default: standard
+  enable:
+    - depguard
+  settings:
+    depguard:
+      rules:
+        business:
+          files:
+            - "**/services/catalog/internal/catalog/*.go"
+            - "**/services/orders/internal/orders/*.go"
+            - "!$test"
+          deny:
+            - pkg: example.com/shop/
+              desc: Domain packages must not depend on adapters or generated types
+            - pkg: github.com/jackc/pgx
+              desc: Keep SQL in postgres
+            - pkg: google.golang.org/grpc
+              desc: Keep gRPC in transport adapters
+            - pkg: net/http
+              desc: Keep HTTP in transport adapters
+        platform:
+          files:
+            - "**/internal/platform/**/*.go"
+          deny:
+            - pkg: example.com/shop/services/
+              desc: The platform must not import services
+            - pkg: example.com/shop/internal/gen/
+              desc: The platform must not import application protocols

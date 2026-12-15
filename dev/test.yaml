@@ -1,0 +1,41 @@
+# Overlay for dev/test-stack.sh, which provides a dedicated ephemeral CA.
+services:
+  catalog:
+    image: ${CATALOG_IMAGE:-shop-catalog:local}
+    pull_policy: never
+    read_only: true
+    volumes:
+      - ${CERTS_DIR:?missing test certificates}/catalog:/tls:ro
+    ports:
+      - "127.0.0.1::9090"
+      - "127.0.0.1::8081"
+    environment:
+      APP_ENV: local
+      DATABASE_URL: postgres://catalog_app:catalog_app@db/catalog?sslmode=disable
+      GRPC_ADDR: 0.0.0.0:9090
+      ADMIN_ADDR: 0.0.0.0:8081
+      TLS_CA_FILE: /tls/ca.pem
+      TLS_CERT_FILE: /tls/cert.pem
+      TLS_KEY_FILE: /tls/key.pem
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://collector:4318
+  orders:
+    image: ${ORDERS_IMAGE:-shop-orders:local}
+    pull_policy: never
+    read_only: true
+    volumes:
+      - ${CERTS_DIR:?missing test certificates}/orders:/tls:ro
+    ports:
+      - "127.0.0.1::8080"
+      - "127.0.0.1::8082"
+    environment:
+      APP_ENV: local
+      DATABASE_URL: postgres://orders_app:orders_app@db/orders?sslmode=disable
+      CATALOG_TARGET: catalog:9090
+      HTTP_ADDR: 0.0.0.0:8080
+      ADMIN_ADDR: 0.0.0.0:8082
+      TLS_CA_FILE: /tls/ca.pem
+      TLS_CERT_FILE: /tls/cert.pem
+      TLS_KEY_FILE: /tls/key.pem
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://collector:4318
+      REQUEST_TIMEOUT: 15s
+      SHUTDOWN_TIMEOUT: 15s

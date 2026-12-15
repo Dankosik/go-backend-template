@@ -1,0 +1,11 @@
+# Replace the upstream maintainer when adopting this template.
+* @Dankosik
+
+# Examples for an organization with separate service owners.
+# /services/catalog/        @your-org/catalog
+# /services/orders/         @your-org/orders
+# /api/proto/shop/catalog/  @your-org/catalog
+# /api/http/                @your-org/orders
+# /internal/gen/            @your-org/catalog
+# /tests/contract/          @your-org/catalog @your-org/orders
+# /.github/                 @your-org/platform

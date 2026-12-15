@@ -1,0 +1,111 @@
+package orders
+
+import "context"
+
+// Repository owns durable uniqueness of RequestKey for the lifetime of a draft.
+type Repository interface {
+	// Find returns found=false with nil error only for a confirmed miss.
+	Find(ctx context.Context, key RequestKey) (record StoredDraft, found bool, err error)
+
+	// InsertOrLoad atomically creates a draft with a fresh ID or returns the
+	// existing winner for key, even when its parameters differ. Success always
+	// denotes a confirmed, committed record. An indeterminate commit returns
+	// ErrOutcomeUnknown, not a miss or a bare cancellation/deadline error.
+	InsertOrLoad(ctx context.Context, key RequestKey, input CreateInput, item ItemSnapshot) (StoredDraft, error)
+}
+
+// Catalog looks up one published product. Its adapter rejects a mismatched ID,
+// blank title, absent or negative price, or currency other than RUB with
+// ErrInvalidCatalogReply. Missing and hidden products both yield ErrProductNotFound.
+// Unavailability yields ErrCatalogUnavailable; an exhausted RPC budget yields
+// context.DeadlineExceeded. The lookup is not retried.
+type Catalog interface {
+	GetProduct(ctx context.Context, productID string) (ItemSnapshot, error)
+}
+
+// Service creates order drafts using a repository and Catalog.
+type Service struct {
+	repo    Repository
+	catalog Catalog
+}
+
+// New constructs a service from non-nil dependencies.
+func New(repo Repository, catalog Catalog) *Service { return &Service{repo: repo, catalog: catalog} }
+
+// Create validates key and input before any I/O. A stored result wins without
+// a Catalog call: equal input replays the draft; different input returns
+// ErrIdempotencyConflict. On a miss, the lookup precedes the write transaction.
+// A different price or currency returns ErrPriceChanged without insertion.
+// A concurrent insert winner follows the same replay rule as a lookup hit.
+// On error no Draft is usable. After ErrOutcomeUnknown retry with the same key
+// and input; the first attempt may already have committed.
+func (s *Service) Create(ctx context.Context, key RequestKey, input CreateInput) (Draft, error) {
+	if !validToken(key.BuyerID) || !validToken(key.Key) || !validToken(input.ProductID) ||
+		input.ExpectedPriceMinor < 0 || !validCurrency(input.Currency) {
+		return Draft{}, ErrInvalidRequest
+	}
+	if err := ctx.Err(); err != nil {
+		return Draft{}, err
+	}
+	stored, found, err := s.repo.Find(ctx, key)
+	if err != nil {
+		return Draft{}, err
+	}
+	if found {
+		return replay(stored, input)
+	}
+
+	if err := ctx.Err(); err != nil {
+		return Draft{}, err
+	}
+	item, err := s.catalog.GetProduct(ctx, input.ProductID)
+	if err != nil {
+		return Draft{}, err
+	}
+	if item.UnitPriceMinor != input.ExpectedPriceMinor || item.Currency != input.Currency {
+		return Draft{}, ErrPriceChanged
+	}
+
+	if err := ctx.Err(); err != nil {
+		return Draft{}, err
+	}
+	stored, err = s.repo.InsertOrLoad(ctx, key, input, item)
+	if err != nil {
+		return Draft{}, err
+	}
+	return replay(stored, input)
+}
+
+func replay(stored StoredDraft, requested CreateInput) (Draft, error) {
+	if stored.Input != requested {
+		return Draft{}, ErrIdempotencyConflict
+	}
+	return stored.Draft, nil
+}
+
+func validCurrency(s string) bool {
+	if len(s) != 3 {
+		return false
+	}
+	for i := range len(s) {
+		if s[i] < 'A' || s[i] > 'Z' {
+			return false
+		}
+	}
+	return true
+}
+
+func validToken(s string) bool {
+	if len(s) == 0 || len(s) > 128 {
+		return false
+	}
+	for i := range len(s) {
+		c := s[i]
+		switch {
+		case 'a' <= c && c <= 'z', 'A' <= c && c <= 'Z', '0' <= c && c <= '9', c == '.', c == '_', c == '-':
+		default:
+			return false
+		}
+	}
+	return true
+}
