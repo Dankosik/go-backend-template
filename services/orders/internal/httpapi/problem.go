@@ -11,6 +11,46 @@ import (
 	"example.com/shop/services/orders/internal/orders"
 )
 
+type response struct {
+	http.ResponseWriter
+	started bool
+}
+
+func (w *response) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+func (w *response) WriteHeader(status int) {
+	w.started = true
+	w.ResponseWriter.WriteHeader(status)
+}
+
+func (w *response) Write(b []byte) (int, error) {
+	w.started = true
+	return w.ResponseWriter.Write(b)
+}
+
+func (w *response) recoverPanic(ctx context.Context) {
+	switch recover() {
+	case nil:
+		return
+	case http.ErrAbortHandler:
+		panic(http.ErrAbortHandler)
+	}
+	defer func() {
+		if recover() != nil {
+			panic(http.ErrAbortHandler)
+		}
+	}()
+	if w.started {
+		slog.ErrorContext(ctx, "response aborted")
+		panic(http.ErrAbortHandler)
+	}
+	internalError(ctx, w)
+}
+
+func internalError(ctx context.Context, w http.ResponseWriter) {
+	problem(ctx, w, 500, "internal_error", "The request could not be completed.")
+}
+
 func invalidRequest(ctx context.Context, w http.ResponseWriter) {
 	problem(ctx, w, 400, "invalid_request", "Provide a valid idempotency key and order document.")
 }
@@ -40,7 +80,7 @@ func serviceError(ctx context.Context, w http.ResponseWriter, err error) {
 	case errors.Is(err, context.Canceled):
 		problem(ctx, w, 503, "request_canceled", "The operation was canceled.")
 	default:
-		problem(ctx, w, 500, "internal_error", "The request could not be completed.")
+		internalError(ctx, w)
 	}
 }
 
@@ -48,7 +88,9 @@ func problem(ctx context.Context, w http.ResponseWriter, status int, code, detai
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(status)
 	level := slog.LevelInfo
-	if status >= 500 {
+	if status == http.StatusInternalServerError {
+		level = slog.LevelError
+	} else if status >= 500 {
 		level = slog.LevelWarn
 	}
 	slog.Log(ctx, level, code, "status", status)

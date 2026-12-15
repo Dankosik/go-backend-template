@@ -2,6 +2,12 @@
 
 Template tags identify source snapshots. Track deployed service versions separately.
 
+## Unreleased
+
+- Orders now asks for an authorized buyer on each create or replay. Update internal `httpapi.New` callers to pass an access function. The local demo still uses `demo-buyer` and refuses production startup.
+- Orders and Catalog contain handler panics and report sanitized failures. No database or protobuf migration is required.
+- The full template checks server and telemetry test suites for leaked goroutines and verifies the default filter for new metrics. See [choosing dependencies](docs/stack.md) for adoption criteria and compatibility checks.
+
 ## 1.2.0 · 2026-12-15
 
 - Every image must pass a smoke scenario. Run `just smoke` after rebuilding and before `just evidence`. Additional services supply `services/<name>/smoke.sh`. Use a separate `IMAGE_PREFIX` per concurrent checkout.

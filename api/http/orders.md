@@ -10,7 +10,7 @@ Idempotency-Key: demo-order-001
 {"product_id":"p1","expected_price_minor":1250,"currency":"RUB"}
 ```
 
-The local profile uses one server-selected buyer. Neither headers nor query parameters can select a different buyer. A `buyer_id` body field is rejected. Before serving real users, [authenticate and authorize](../../SECURITY.md) every operation, including replays.
+The local profile uses one server-selected buyer. Neither headers nor query parameters can select a different buyer. A `buyer_id` body field is rejected. Orders checks access for each `POST /orders` before validating the key or reading the body, even if a draft already exists. The local demo always grants access to the same synthetic buyer. Before serving real users, [authenticate and authorize](../../SECURITY.md) every attempt.
 
 ## Request
 
@@ -43,6 +43,7 @@ Errors use [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) `application/probl
 | Status | Code | Meaning or action |
 |---|---|---|
 | 400 | `invalid_request` | Correct the key, JSON or required fields. |
+| 403 | `forbidden` | The access check denied this operation. Orders did not look up or create a draft. |
 | 404 | `not_found` | The path is not `/orders`. |
 | 404 | `product_not_found` | No published product has this ID. |
 | 405 | `method_not_allowed` | Use POST. The response includes `Allow: POST`. |
@@ -53,9 +54,10 @@ Errors use [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) `application/probl
 | 415 | `unsupported_media_type` | Send uncompressed UTF-8 JSON. |
 | 500 | `internal_error` | Unexpected server failure. Reuse the same key and input if retrying. |
 | 502 | `invalid_catalog_reply` | Invalid product snapshot. Insertion was not attempted. |
+| 503 | `authorization_unavailable` | Orders could not establish access. No draft lookup or write was attempted. |
 | 503 | `catalog_unavailable` | The lookup failed before insertion. |
 | 503 | `request_canceled` | Work was canceled. A disconnected client may not receive a response. |
 | 503 | `outcome_unknown` | Storage did not confirm the commit. The draft may already exist. |
 | 504 | `deadline_exceeded` | The operation exceeded its time budget. |
 
-A dropped HTTP response can occur after Orders received confirmation from storage. In either case, recover by repeating the same parameters with **the same buyer and key**. Orders never re-executes the write just to resend an HTTP response.
+A dropped HTTP response can follow a successful commit. A handler panic can produce `500 internal_error` before a response starts or interrupt a response already in progress. For these failures and `outcome_unknown`, recover by repeating the same parameters with **the same buyer and key**. Orders rechecks access and never re-executes the write just to resend an HTTP response.

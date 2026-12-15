@@ -23,6 +23,7 @@ import (
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
 	collectormetrics "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
@@ -118,6 +119,13 @@ func TestTransportTelemetry(t *testing.T) {
 			_ = stop(context.Background())
 		}
 	}()
+	counter, err := otel.Meter("shop-test").Int64Counter("test.operations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, value := range []string{"first", canary} {
+		counter.Add(t.Context(), 1, metric.WithAttributes(attribute.String("private", value)))
+	}
 	server := grpc.NewServer(grpc.StatsHandler(otelgrpc.NewServerHandler()))
 	healthpb.RegisterHealthServer(server, health.NewServer())
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -212,6 +220,7 @@ func TestTransportTelemetry(t *testing.T) {
 		t.Fatal("no metric export")
 	}
 	counts := map[string]uint64{}
+	var sawCounter bool
 	for _, rm := range ms.ResourceMetrics {
 		fields := map[string]string{}
 		for _, a := range rm.Resource.Attributes {
@@ -222,6 +231,13 @@ func TestTransportTelemetry(t *testing.T) {
 		}
 		for _, sm := range rm.ScopeMetrics {
 			for _, m := range sm.Metrics {
+				if m.Name == "test.operations" {
+					points := m.GetSum().GetDataPoints()
+					if len(points) != 1 || len(points[0].Attributes) != 0 || points[0].GetAsInt() != 2 {
+						t.Fatal("expected a single unlabelled total for an unknown instrument")
+					}
+					sawCounter = true
+				}
 				for _, p := range m.GetHistogram().GetDataPoints() {
 					for _, a := range p.Attributes {
 						switch {
@@ -234,6 +250,9 @@ func TestTransportTelemetry(t *testing.T) {
 				}
 			}
 		}
+	}
+	if !sawCounter {
+		t.Fatal("missing test.operations metric")
 	}
 	for _, name := range []string{"http.server.request.duration", "rpc.client.call.duration", "rpc.server.call.duration"} {
 		if counts[name] != 1 {

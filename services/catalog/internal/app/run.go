@@ -18,6 +18,8 @@ import (
 	"example.com/shop/services/catalog/internal/postgres"
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 func Run(ctx context.Context) (err error) {
@@ -74,8 +76,14 @@ func Run(ctx context.Context) (err error) {
 	return listeners.Serve(ctx)
 }
 
-func limitRPC(ctx context.Context, req any, _ *grpc.UnaryServerInfo, next grpc.UnaryHandler) (any, error) {
+func limitRPC(ctx context.Context, req any, _ *grpc.UnaryServerInfo, next grpc.UnaryHandler) (reply any, err error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
+	defer func() {
+		if recover() != nil {
+			slog.ErrorContext(ctx, "rpc panic")
+			reply, err = nil, status.Error(codes.Internal, "internal error")
+		}
+	}()
 	return next(ctx, req)
 }
