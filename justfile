@@ -58,7 +58,13 @@ integration:
 
 smoke:
     @source dev/service.sh; reset_smoke
-    @source dev/service.sh; export CATALOG_IMAGE ORDERS_IMAGE; CATALOG_IMAGE=$(image_id catalog); ORDERS_IMAGE=$(image_id orders); bash dev/test-stack.sh smoke
+    @just _shop-smoke smoke
+
+smoke-runtime:
+    @just _shop-smoke runtime
+
+_shop-smoke mode:
+    @source dev/service.sh; export CATALOG_IMAGE ORDERS_IMAGE; CATALOG_IMAGE=$(image_id catalog); ORDERS_IMAGE=$(image_id orders); bash dev/test-stack.sh "$1"
 
 matrix base:
     @bash dev/matrix.sh "$1"
@@ -74,6 +80,7 @@ verify base="HEAD":
     @bash dev/check-starter.sh auto "$1"
     just images
     just smoke
+    just smoke-runtime
     just security
 
 pr base:
