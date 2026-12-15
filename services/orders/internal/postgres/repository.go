@@ -27,14 +27,24 @@ const insert = `INSERT INTO public.drafts
 	VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (buyer_id, request_key) DO NOTHING
 	RETURNING ` + columns
 
-// Ready plans both statements as the application role. EXPLAIN without
-// ANALYZE checks permissions and the conflict arbiter without writing a row.
+// Ready checks write mode and plans both statements on one connection.
+// EXPLAIN without ANALYZE never writes a draft. The migration tests exercise
+// the actual INSERT because planning accepts a deferrable unique constraint.
 func (r *Repository) Ready(ctx context.Context) error {
-	if _, err := r.pool.Exec(ctx, "EXPLAIN "+find, "probe", "probe"); err != nil {
+	var batch pgx.Batch
+	var readOnly bool
+	batch.Queue("SELECT current_setting('transaction_read_only')::boolean").QueryRow(func(row pgx.Row) error {
+		return row.Scan(&readOnly)
+	})
+	batch.Queue("EXPLAIN "+find, "probe", "probe")
+	batch.Queue("EXPLAIN "+insert, "probe", "probe", "probe", "probe", int64(0), "RUB")
+	if err := r.pool.SendBatch(ctx, &batch).Close(); err != nil {
 		return err
 	}
-	_, err := r.pool.Exec(ctx, "EXPLAIN "+insert, "probe", "probe", "probe", "probe", int64(0), "RUB")
-	return err
+	if readOnly {
+		return errors.New("orders database is read-only")
+	}
+	return nil
 }
 
 func scan(row pgx.Row) (orders.StoredDraft, error) {

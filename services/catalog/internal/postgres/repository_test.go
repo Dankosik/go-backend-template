@@ -8,13 +8,15 @@ import (
 	"errors"
 	"testing"
 
+	"example.com/shop/internal/platform/pgtest"
 	"example.com/shop/services/catalog/internal/catalog"
 	"example.com/shop/services/catalog/internal/postgres"
 )
 
 func TestPublishedProducts(t *testing.T) {
-	ctx := testContext(t)
-	r := postgres.New(openPool(t, ctx, dbConfig(t, "CATALOG_DATABASE_URL")))
+	ctx := pgtest.Context(t)
+	config := pgtest.Config(t, "CATALOG_DATABASE_URL")
+	r := postgres.New(pgtest.OpenPool(t, ctx, config))
 	for _, want := range []catalog.Product{
 		{ProductID: "p1", Title: "Чай", DisplayTitle: "Чай 100 г", UnitPriceMinor: 1250, Currency: "RUB"},
 		{ProductID: "free", Title: "Бесплатно", UnitPriceMinor: 0, Currency: "RUB"},
