@@ -96,6 +96,7 @@ func TestFailedStartupReleasesResources(t *testing.T) {
 			defer cancel()
 			err := bootstrap.Run(ctx, cfg, func(start context.Context, app *bootstrap.App) (bootstrap.API, error) {
 				startup = start
+				app.AddWorker(func(context.Context) { t.Error("worker ran before successful bind") })
 				if deadline, ok := start.Deadline(); !ok || time.Until(deadline) > cfg.StartupTimeout {
 					t.Fatal("builder has no startup budget")
 				}
@@ -143,6 +144,61 @@ func TestFailedStartupReleasesResources(t *testing.T) {
 			}
 			if strings.Contains(err.Error(), private) || strings.Contains(logs.String(), private) || !strings.Contains(logs.String(), "upstream close failed") {
 				t.Fatalf("unsafe or missing close warning: error=%v, logs=%s", err, &logs)
+			}
+		})
+	}
+}
+
+func TestShutdownJoinsWorkersBeforeClosingClients(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		timeout time.Duration
+		blocked bool
+	}{
+		{"cooperative", 3 * time.Second, false},
+		{"blocked", 250 * time.Millisecond, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := bootstrap.Config{Settings: server.Settings{
+				AdminAddr: "127.0.0.1:0", StartupTimeout: 3 * time.Second, ShutdownTimeout: tc.timeout,
+			}}
+			ctx, stop := context.WithTimeout(t.Context(), 5*time.Second)
+			defer stop()
+			exited := make(chan struct{})
+			release := make(chan struct{})
+			closed := false
+			err := bootstrap.Run(ctx, cfg, func(_ context.Context, app *bootstrap.App) (bootstrap.API, error) {
+				app.CloseClient("upstream", closeFunc(func() error {
+					select {
+					case <-exited:
+					default:
+						t.Error("closed dependency while worker was running")
+					}
+					closed = true
+					return nil
+				}))
+				app.AddWorker(func(work context.Context) {
+					defer close(exited)
+					stop()
+					<-work.Done()
+					if tc.blocked {
+						<-release
+					}
+				})
+				return bootstrap.API{Ready: func(context.Context) error { return nil }}, nil
+			})
+			close(release)
+			select {
+			case <-exited:
+			case <-time.After(3 * time.Second):
+				t.Fatalf("worker did not exit: %v", err)
+			}
+			if tc.blocked {
+				if closed || !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "workers") {
+					t.Fatalf("lost worker timeout or closed an active dependency: %v", err)
+				}
+			} else if err != nil || !closed {
+				t.Fatalf("did not close the client after stopping worker: %v", err)
 			}
 		})
 	}

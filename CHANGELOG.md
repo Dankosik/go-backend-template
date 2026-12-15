@@ -4,6 +4,9 @@ Template tags identify source snapshots. Track deployed service versions separat
 
 ## Unreleased
 
+- Compose a service from a transport and optional clients or storage. Preview component updates with `just add-component`. The [five-service demo](docs/five-services.md) covers typed operations, a shared Inventory client, a periodic worker and recovery after losing the dependency.
+- Orders and Catalog use shared HTTP and RPC settings, client budgets and fixed technical events. Orders retains its authorization, payload, replay and unknown-commit behavior. Unary RPCs now accept `RPC_TIMEOUT` with the same two-second default.
+
 - Start with [native Go commands](README.md#start-with-go). Local checks reuse successful tests. Full verification checks the module cache, runs fresh tests and rejects edits to published migrations.
 - HTTP projects include handler tests and separate local configuration. A dirty source produces a preview revision. Use `just check-starter full` to rehearse a committed two-service project.
 - CI restores Go caches before tool installation. Rebuild with `just images` to record local image IDs. Verify new migration checksums from the extracted [evidence directory](docs/release.md#verifying-the-evidence).

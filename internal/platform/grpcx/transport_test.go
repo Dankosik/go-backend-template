@@ -8,12 +8,15 @@ import (
 	"testing"
 	"time"
 
+	"example.com/shop/internal/platform/bootstrap"
 	"example.com/shop/internal/platform/grpcx"
 	"example.com/shop/internal/platform/observe"
+	"example.com/shop/internal/platform/server"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/connectivity"
 	health "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/status"
 )
@@ -41,6 +44,33 @@ func TestClientRefusesMissingIdentity(t *testing.T) {
 	}
 }
 
+func TestClientConfiguration(t *testing.T) {
+	clearCredentials(t)
+	t.Setenv("STOCK_TARGET", "")
+	t.Setenv("STOCK_TIMEOUT", "")
+	const target = "stock:9000"
+	cfg, err := grpcx.LoadClient(true, "STOCK", target, 0)
+	if err != nil || cfg.Target != target || cfg.Timeout != 500*time.Millisecond {
+		t.Fatalf("unexpected client defaults: %v", err)
+	}
+	if _, err := grpcx.LoadClient(true, "", target, 0); err == nil {
+		t.Error("accepted an unnamed client")
+	}
+	if _, err := grpcx.LoadClient(false, "STOCK", target, time.Second); err == nil {
+		t.Error("accepted missing production identity")
+	}
+	if conn, err := cfg.Connect(nil); conn != nil || err == nil {
+		t.Fatal("opened an unowned client")
+	}
+	t.Setenv("STOCK_TIMEOUT", "850ms")
+	if _, err := grpcx.LoadClient(true, "STOCK", target, 850*time.Millisecond); err == nil {
+		t.Fatal("accepted a child timeout equal to its parent")
+	}
+	if _, err := grpcx.LoadClient(true, "STOCK", target, 800*time.Millisecond); err == nil || !strings.Contains(err.Error(), "STOCK_TIMEOUT") {
+		t.Fatal("accepted a child timeout longer than its parent")
+	}
+}
+
 func TestLocalRejectsIncompleteIdentity(t *testing.T) {
 	clearCredentials(t)
 	t.Setenv("TLS_KEY_FILE", "SYNTHETIC-CANARY")
@@ -63,6 +93,59 @@ func (s healthProbe) Check(ctx context.Context, req *health.HealthCheckRequest) 
 		return &health.HealthCheckResponse{Status: health.HealthCheckResponse_SERVING}, nil
 	}
 	return &health.HealthCheckResponse{}, nil
+}
+
+func TestConfiguredUnaryClientLifecycle(t *testing.T) {
+	clearCredentials(t)
+	t.Setenv("GRPC_ADDR", ":9191")
+	t.Setenv("RPC_TIMEOUT", "300ms")
+	cfg, err := grpcx.LoadServer(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rpc := cfg.NewUnaryServer("inventory", 1, 1024)
+	health.RegisterHealthServer(rpc, healthProbe{check: func(ctx context.Context, _ string) {
+		if end, ok := ctx.Deadline(); !ok || time.Until(end) > 300*time.Millisecond {
+			t.Error("server did not enforce RPC_TIMEOUT")
+		}
+	}})
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	served := make(chan error, 1)
+	go func() { served <- rpc.Serve(listener) }()
+	defer func() {
+		rpc.Stop()
+		if err := <-served; err != nil && !errors.Is(err, grpc.ErrServerStopped) {
+			t.Errorf("listener: %v", err)
+		}
+	}()
+	t.Setenv("STOCK_TARGET", listener.Addr().String())
+	t.Setenv("STOCK_TIMEOUT", "3s")
+	client, err := grpcx.LoadClient(true, "STOCK", "unused:9000", 5*time.Second)
+	if err != nil || client.Timeout != 3*time.Second || client.Target != listener.Addr().String() {
+		t.Fatalf("unexpected client configuration: %v", err)
+	}
+	process := bootstrap.Config{Settings: server.Settings{StartupTimeout: 5 * time.Second, ShutdownTimeout: 5 * time.Second}}
+	var conn *grpc.ClientConn
+	failure := errors.New("later startup failure")
+	err = bootstrap.Run(t.Context(), process, func(startup context.Context, app *bootstrap.App) (bootstrap.API, error) {
+		var err error
+		conn, err = client.Connect(app)
+		if err != nil {
+			return bootstrap.API{}, err
+		}
+		ctx, cancel := context.WithTimeout(startup, client.Timeout)
+		defer cancel()
+		if _, err := health.NewHealthClient(conn).Check(ctx, &health.HealthCheckRequest{}); err != nil {
+			return bootstrap.API{}, err
+		}
+		return bootstrap.API{}, failure
+	})
+	if !errors.Is(err, failure) || conn == nil || conn.GetState() != connectivity.Shutdown {
+		t.Fatalf("expected a successful RPC and cleanup on startup rollback: %v", err)
+	}
 }
 
 func TestUnaryTransportLimitsAndTrace(t *testing.T) {

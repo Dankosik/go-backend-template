@@ -22,7 +22,7 @@ cp .dockerignore .gitignore AGENTS.md LICENSE go.mod go.sum "$tmp/"
 cp build/Dockerfile "$tmp/build/"
 cp docs/{runtime,lint}.md "$tmp/docs/"
 cp dev/starter/{README.md,justfile} "$tmp/"
-cp dev/{common.just,service.sh,boundaries.sh,golangci.review.yml,new-service.sh,smoke.sh,evidence.sh} "$tmp/dev/"
+cp dev/{common.just,service.sh,boundaries.sh,golangci.review.yml,new-service.sh,smoke.sh,image-test.sh,evidence.sh} "$tmp/dev/"
 cp dev/http/{main.go.tmpl,run.go.tmpl,validate_test.go.tmpl,README.md,smoke.sh} "$tmp/dev/http/"
 mkdir "$tmp/internal/platform/"{logging,logtest,bootstrap}
 cp .github/workflows/ci.yml "$tmp/.github/workflows/"

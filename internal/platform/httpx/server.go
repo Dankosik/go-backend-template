@@ -20,7 +20,8 @@ func Handler(handler http.Handler, operation string, maxInFlight int) http.Handl
 
 func WithTimeout(timeout time.Duration, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx, cancel := context.WithTimeout(r.Context(), timeout)
+		start := context.WithValue(r.Context(), startedAt{}, time.Now())
+		ctx, cancel := context.WithTimeout(start, timeout)
 		defer cancel()
 		release, err := boundRead(ctx, w, r)
 		if err != nil {

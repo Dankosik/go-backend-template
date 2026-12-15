@@ -54,6 +54,12 @@ linters:
               desc: Keep HTTP in transport adapters
             - pkg: database/sql
               desc: Keep SQL in postgres
+            - pkg: log
+              desc: Emit domain outcomes and map them to technical events at the application boundary
+            - pkg: os$
+              desc: Load process settings in app
+            - pkg: go.opentelemetry.io/
+              desc: Keep instrumentation outside business operations
         transports:
           files:
             - '**/services/*/internal/httpapi/*.go'

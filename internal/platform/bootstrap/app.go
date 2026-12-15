@@ -7,6 +7,7 @@ import (
 	"log"
 	"log/slog"
 	"os"
+	"sync"
 
 	"example.com/shop/internal/platform/logging"
 	"example.com/shop/internal/platform/observe"
@@ -48,8 +49,13 @@ type API struct {
 }
 
 type App struct {
+	workers  []func(context.Context)
 	clients  []server.Step
 	database server.Step
+}
+
+func (a *App) AddWorker(run func(context.Context)) {
+	a.workers = append(a.workers, run)
 }
 
 func (a *App) OnShutdown(step server.Step) {
@@ -77,9 +83,9 @@ func Run(ctx context.Context, cfg Config, build func(context.Context, *App) (API
 		return errors.New("telemetry initialization failed")
 	}
 	var app App
-	var drain server.Step
+	var drain, join server.Step
 	defer func() {
-		steps := append([]server.Step{drain}, app.clients...)
+		steps := append([]server.Step{drain, join}, app.clients...)
 		steps = append(steps, observe.FlushStep(flush), app.database)
 		err = errors.Join(err, server.Shutdown(cfg.ShutdownTimeout, steps...))
 	}()
@@ -106,5 +112,17 @@ func Run(ctx context.Context, cfg Config, build func(context.Context, *App) (API
 		return err
 	}
 	drain = listeners.DrainStep(cfg.ReadinessDrainDelay)
+	if len(app.workers) > 0 {
+		work, stop := context.WithCancel(ctx)
+		defer stop()
+		var group sync.WaitGroup
+		for _, run := range app.workers {
+			group.Go(func() { run(work) })
+		}
+		join = server.Step{Name: "workers", Run: func(context.Context) error {
+			group.Wait()
+			return nil
+		}}
+	}
 	return listeners.Serve(ctx)
 }

@@ -1,27 +1,21 @@
 package app
 
 import (
-	"context"
-	"time"
+ "context"
 
-	"__MODULE__/internal/platform/bootstrap"
-	"__MODULE__/internal/platform/httpx"
-	"__MODULE__/internal/platform/server"
-	"__MODULE__/services/__SERVICE__/internal/httpapi"
+ "__MODULE__/internal/platform/bootstrap"
+ "__MODULE__/internal/platform/httpx"
+ "__MODULE__/internal/platform/server"
+ "__MODULE__/services/__SERVICE__/internal/httpapi"
 )
 
 const service = "__SERVICE__"
 
-func endpoint(cfg server.Settings, validate func(context.Context, string) (bool, error), ready func(context.Context) error) (bootstrap.API, error) {
-	addr, err := server.Address("HTTP_ADDR", "127.0.0.1:8080")
-	if err != nil {
-		return bootstrap.API{}, err
-	}
-	timeout, err := server.Timeout("REQUEST_TIMEOUT", 2*time.Second)
-	if err != nil {
-		return bootstrap.API{}, err
-	}
-	handler := httpapi.New(validate, timeout)
-	api := httpx.NewServer(handler, "/validate", cfg.MaxInFlight, timeout)
-	return bootstrap.API{Addr: addr, Transport: api, Ready: ready}, nil
+func endpoint(_ context.Context, cfg server.Settings, app *bootstrap.App, validate func(context.Context, string) (bool, error), ready func(context.Context) error) (bootstrap.API,error) {
+ c,err:=httpx.LoadConfig()
+ if err!=nil{return bootstrap.API{},err}
+__CONNECT__ deps:=dependencies{Validate:validate}
+__CONNECT__ if err=deps.connect(app,cfg.Local,c.Timeout); err!=nil{return bootstrap.API{},err}
+ handler:=httpapi.New(__CALL__,c.Timeout)
+ return bootstrap.API{Addr:c.Addr,Transport:httpx.NewServer(handler,"/validate",cfg.MaxInFlight,c.Timeout),Ready:ready},nil
 }

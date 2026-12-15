@@ -15,8 +15,8 @@ _tools:
     docker buildx version
     openssl version
 
-add-service name profile="http":
-    @bash dev/new-service.sh "$1" "$2"
+add-service name *options:
+    @bash dev/new-service.sh "$@"
 
 test name:
     @bash dev/service.sh test "$1"

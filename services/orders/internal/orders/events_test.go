@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"example.com/shop/internal/platform/logtest"
+	"example.com/shop/services/orders/internal/diagnostics"
 	"example.com/shop/services/orders/internal/orders"
 )
 
@@ -66,7 +67,9 @@ func TestCreateEvents(t *testing.T) {
 					return tc.record, tc.writeErr
 				},
 			}
-			got, err := orders.New(p, p).Create(t.Context(), key, in)
+			svc := orders.New(p, p)
+			svc.Record = diagnostics.Record
+			got, err := svc.Create(t.Context(), key, in)
 			want := match.Draft
 			if tc.wantErr != nil {
 				want = orders.Draft{}

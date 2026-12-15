@@ -3,12 +3,12 @@ package app
 import (
 	"context"
 	"errors"
-	"net"
 
 	validationv1 "__MODULE__/internal/gen/go/example/validation/v1"
 	"__MODULE__/internal/platform/bootstrap"
+	"__MODULE__/internal/platform/budget"
 	"__MODULE__/internal/platform/grpcx"
-	"__MODULE__/internal/platform/server"
+	"__MODULE__/internal/platform/httpx"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -21,32 +21,29 @@ func Run(ctx context.Context) error {
 	if !cfg.Local {
 		return errors.New("configure authentication before enabling the sample outside local mode")
 	}
-	target, err := server.Address("VALIDATION_TARGET", "127.0.0.1:9090")
+	api, err := httpx.LoadConfig()
 	if err != nil {
 		return err
 	}
-	host, _, err := net.SplitHostPort(target)
-	if err != nil || host == "" {
-		return errors.New("VALIDATION_TARGET needs a host")
-	}
-	creds, err := grpcx.ClientCredentials(cfg.Local, host)
+	peer, err := grpcx.LoadClient(cfg.Local, "VALIDATION", "127.0.0.1:9090", api.Timeout)
 	if err != nil {
 		return err
 	}
-	return bootstrap.Run(ctx, cfg, func(_ context.Context, app *bootstrap.App) (bootstrap.API, error) {
-		conn, err := grpcx.NewClient(target, creds)
+	return bootstrap.Run(ctx, cfg, func(startup context.Context, app *bootstrap.App) (bootstrap.API, error) {
+		conn, err := peer.Connect(app)
 		if err != nil {
-			return bootstrap.API{}, errors.New("cannot initialize validation client")
+			return bootstrap.API{}, err
 		}
-		app.CloseClient("validation client", conn)
 		client := validationv1.NewValidationServiceClient(conn)
 		validate := func(ctx context.Context, name string) (bool, error) {
-			_, err := client.ValidateName(ctx, &validationv1.ValidateNameRequest{Name: name})
+			call, cancel := budget.Child(ctx, peer.Timeout, 0)
+			defer cancel()
+			_, err := client.ValidateName(call, &validationv1.ValidateNameRequest{Name: name})
 			if status.Code(err) == codes.InvalidArgument {
 				return false, nil
 			}
 			return err == nil, err
 		}
-		return endpoint(cfg.Settings, validate, context.Context.Err)
+		return endpoint(startup, cfg.Settings, app, validate, context.Context.Err)
 	})
 }

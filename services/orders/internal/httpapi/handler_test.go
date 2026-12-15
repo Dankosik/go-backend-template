@@ -312,6 +312,27 @@ func TestServiceErrors(t *testing.T) {
 	}
 }
 
+func TestCancellationDoesNotOverwriteCommitOutcome(t *testing.T) {
+	for _, unknown := range []bool{false, true} {
+		ctx, cancel := context.WithCancel(t.Context())
+		h := httpapi.New(createFunc(func(ctx context.Context, _ orders.RequestKey, _ orders.CreateInput) (orders.Draft, error) {
+			cancel()
+			if unknown {
+				return orders.Draft{}, errors.Join(ctx.Err(), orders.ErrOutcomeUnknown)
+			}
+			return orders.Draft{ID: "confirmed"}, nil
+		}), grant("buyer"), time.Second)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, request(validBody).WithContext(ctx))
+		cancel()
+		if unknown {
+			checkProblem(t, w, 503, "outcome_unknown")
+		} else if w.Code != 201 || !strings.Contains(w.Body.String(), "confirmed") {
+			t.Fatalf("confirmed draft lost: %d %s", w.Code, w.Body)
+		}
+	}
+}
+
 func TestInvalidConfigurationCannotMount(t *testing.T) {
 	for _, tc := range []struct {
 		name      string

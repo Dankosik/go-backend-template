@@ -18,11 +18,35 @@ Run `just add-service <name> [profile]` in the full template. The default is `ht
 | `http` | `just add-service users` | Validates names through GET and strict JSON POST. |
 | `http-postgres` | `just add-service billing http-postgres` | Also rejects names in a service-owned PostgreSQL table. |
 | `grpc` | `just add-service profiles grpc` | Serves the example unary `ValidateName` method. |
-| `grpc-postgres` | `just add-service inventory grpc-postgres` | Checks the same local database rule over gRPC. |
+| `grpc-postgres` | `just add-service warehouse grpc-postgres` | Checks the same local database rule over gRPC. |
 | `http-grpc` | `just add-service gateway http-grpc` | Builds an HTTP gateway and a separate unary RPC command under one owner. |
 | `worker` | `just add-service monitor worker` | Polls a trusted HTTP endpoint and serves only admin probes. |
 
 Use distinct addresses when running multiple owners. HTTP defaults to `127.0.0.1:8080`, gRPC to `127.0.0.1:9090` and admin to `127.0.0.1:8081`. Override `HTTP_ADDR`, `GRPC_ADDR` or `ADMIN_ADDR`. The gateway's HTTP command uses admin port 8082. PostgreSQL profiles include a migration and `verify.sql`. Run `just up` and `just migrate <name>` before starting them.
+
+### Compose a service
+
+The full template accepts `--postgres`, `--http-client` and repeatable `--grpc-client=<peer>` after the profile. The `http-postgres` and `grpc-postgres` names remain shortcuts. Pick `http --grpc-client=catalog` to consume the existing Catalog from an HTTP service. Only `http-grpc` generates a second command. For that pair, PostgreSQL belongs to the RPC server and extra outbound clients belong to the gateway.
+
+```bash
+just add-service billing http --postgres --grpc-client=inventory
+just add-service dispatch worker --http-client --grpc-client=catalog
+just add-service rules grpc --postgres --http-client
+```
+
+Generated applications wire the selected clients in `internal/app/clients.go`. Use the HTTP client for a trusted destination with `httpclient.Do`. For an RPC peer, pass its connection to the generated protocol client and use its timeout for `budget.Child`. A peer such as `warehouse-api` reads `WAREHOUSE_API_TARGET` and `WAREHOUSE_API_TIMEOUT`. The sample opens connections and registers cleanup. Your operation determines which methods to call. The [Inventory adapter](../internal/clients/inventory/client.go) shows how two consumers share a protocol.
+
+### Extend a generated service
+
+```bash
+just add-service accounts
+just add-component accounts postgres --grpc-client=inventory
+just add-component accounts postgres --grpc-client=inventory --apply
+```
+
+The first component command prints a patch and checks that it applies. The second explicitly requests application. Both use the service's `service.profile` and the current templates to render the original and extended versions in temporary directories. The command keeps unrelated edits and refuses a patch that conflicts with the service. Review the patch in a clean branch. No migration runs during generation. For handwritten or substantially customized wiring, port the relevant changes manually. Never replace a service directory to resolve a conflict.
+
+The same profile file lets `just run-many` start local dependencies. Keep it current when changing transports or peer names. A peer cannot use `request`, `rpc`, `startup` or `shutdown` as its name because their timeout keys belong to the process or its inbound transport. See [the local stack](five-services.md).
 
 ### Try the gateway
 
@@ -39,11 +63,11 @@ Expect 204 for Alice and 400 for a blank name. Stop the RPC server and repeat th
 
 ### Try the worker
 
-Start a local HTTP service and run `POLL_URL=http://127.0.0.1:8081/livez ADMIN_ADDR=127.0.0.1:8083 just run monitor`. The worker checks the configured URL once per second with a two-second client timeout and a 16 KiB response limit. Use a fixed operator-controlled URL. The worker logs the outcome and continues after errors. Its readiness describes the worker itself. For durable jobs, define how the owner claims work, records completion and recovers after a crash before choosing a queue.
+Start a local HTTP service and run `POLL_URL=http://127.0.0.1:8081/livez ADMIN_ADDR=127.0.0.1:8083 just run monitor`. The worker waits one second between polls, with a two-second timeout and a 16 KiB response limit. Use a fixed operator-controlled URL. Failed or overdue jobs make readiness fail until a later success. The PostgreSQL option adds a database readiness check. For durable jobs, define how the owner claims work, records completion and recovers after a crash before choosing a queue.
 
 ### Verify changes to the profiles
 
-`just check-profiles check` generates the six examples together from committed HEAD in a temporary directory, checks imports and runs the unit tests. `just check-profiles` also runs integration tests, builds the images and checks the live HTTP, RPC and worker examples with disposable PostgreSQL databases. Use the full run after a change to the profile templates. Existing generated services keep their code when the templates change.
+`just check-profiles check` generates the six presets and two component combinations from committed HEAD in a temporary directory, applies a component change, checks imports and runs fresh unit tests. `just check-profiles` also runs integration tests, builds the images and checks the live HTTP, RPC and worker examples with disposable PostgreSQL databases. Existing services keep their code when the templates change.
 
 ## PostgreSQL checks
 

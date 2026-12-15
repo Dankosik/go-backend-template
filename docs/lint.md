@@ -4,6 +4,8 @@ Run `just check` at the module root with the tools pinned in [mise.toml](../mise
 
 ## Required checks
 
+The full template also checks service and client boundaries. Business operations report outcomes to adapters. Direct process configuration, logging and OpenTelemetry imports in domain code fail lint. The transport adapters cannot import storage, client packages, workers or bootstrap wiring.
+
 [dev/boundaries.sh](../dev/boundaries.sh) validates the [configuration](../.golangci.yml) and runs the import checks, native Go vet and golangci-lint for each build. It checks the host default, each tag from `check_tags` in the justfile, and the full combination. Both projects default to `integration,smoke`. The last build can miss files with negative constraints. Linux amd64 with cgo disabled covers the default CI image target. Add other shipped targets or tag combinations to the same runner when needed.
 
 To reproduce one build, use the same environment as the recipes.

@@ -1,0 +1,18 @@
+syntax = "proto3";
+
+package shop.inventory.v1;
+
+option go_package = "example.com/shop/internal/gen/go/shop/inventory/v1;inventoryv1";
+
+service InventoryService {
+  rpc GetStock(GetStockRequest) returns (GetStockResponse);
+}
+
+message GetStockRequest {
+  string product_id = 1;
+}
+
+message GetStockResponse {
+  string product_id = 1;
+  optional int64 units_on_hand = 2;
+}

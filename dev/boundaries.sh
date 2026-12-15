@@ -59,8 +59,10 @@ analyze_build() {
                 to = substr($i, length(root)+1)
                 split(to, dst, "/")
                 if (dst[1] == "services" && (src[1] != "services" || src[2] != dst[2])) reject()
-                if (from ~ /^internal\/platform(\/|$)/ && to ~ /^internal\/(gen|shared)(\/|$)/) reject()
+                if (from ~ /^internal\/platform(\/|$)/ && to ~ /^internal\/(gen|shared|clients)(\/|$)/) reject()
                 if (from ~ /^internal\/shared(\/|$)/ && !(test && from == to)) reject()
+                if (from ~ /^internal\/clients\// && to ~ /^internal\/clients\// && src[3] != dst[3]) reject()
+                if (!test && from !~ /^internal\/platform\// && to ~ /^internal\/platform\/(testkit|pgtest|logtest)(\/|$)/) reject()
                 if (test || src[1] != "services" || src[3] != "internal") continue
                 layer = src[4]
                 if (layer == "domain" || (layer == src[2] && layer ~ /^(catalog|orders)$/)) {
@@ -69,7 +71,7 @@ analyze_build() {
                 }
                 adapter = dst[1] == "services" && dst[3] == "internal" ? dst[4] : ""
                 if (layer ~ /^(httpapi|grpcserver)$/ &&
-                    (adapter == "postgres" || to ~ /^internal\/platform\/(pg|bootstrap(\/|$))/)) reject()
+                    (adapter == "postgres" || to ~ /^internal\/clients\// || to ~ /^internal\/platform\/(pg|bootstrap(\/|$)|worker(\/|$))/)) reject()
                 if (layer == "postgres" && adapter ~ /^(httpapi|grpcserver)$/) reject()
             }
         }

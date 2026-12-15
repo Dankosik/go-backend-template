@@ -17,6 +17,16 @@ import (
 	"google.golang.org/grpc/status"
 )
 
+func TestLocalServerWithoutIdentity(t *testing.T) {
+	for _, key := range []string{"GRPC_ADDR", "RPC_TIMEOUT", "TLS_CA_FILE", "TLS_CERT_FILE", "TLS_KEY_FILE"} {
+		t.Setenv(key, "")
+	}
+	cfg, err := LoadServer(true)
+	if err != nil || cfg.transport != nil || cfg.Timeout != 2*time.Second || cfg.Addr != "127.0.0.1:9090" {
+		t.Fatalf("unexpected local RPC configuration: %v", err)
+	}
+}
+
 func TestLimitRPCPreservesDeadlineAndResult(t *testing.T) {
 	for _, tc := range []struct {
 		name         string
@@ -32,7 +42,7 @@ func TestLimitRPCPreservesDeadlineAndResult(t *testing.T) {
 				ctx, cancel := context.WithTimeout(t.Context(), tc.parent)
 				defer cancel()
 				calls := 0
-				reply, err := limitRPC(ctx, "request", &grpc.UnaryServerInfo{}, func(child context.Context, req any) (any, error) {
+				reply, err := limitRPC(defaultRPCTimeout)(ctx, "request", &grpc.UnaryServerInfo{}, func(child context.Context, req any) (any, error) {
 					calls++
 					deadline, ok := child.Deadline()
 					if req != "request" || !ok || time.Until(deadline) != tc.want {
@@ -85,7 +95,7 @@ func TestLimitRPC(t *testing.T) {
 			want   time.Duration
 		}{{t.Context(), 2 * time.Second}, {short, time.Second}} {
 			var call context.Context
-			_, err := limitRPC(tc.parent, nil, nil, func(ctx context.Context, _ any) (any, error) {
+			_, err := limitRPC(defaultRPCTimeout)(tc.parent, nil, nil, func(ctx context.Context, _ any) (any, error) {
 				call = ctx
 				end, ok := ctx.Deadline()
 				if !ok || time.Until(end) != tc.want {

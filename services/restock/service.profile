@@ -1,0 +1,2 @@
+worker
+--grpc-client=inventory

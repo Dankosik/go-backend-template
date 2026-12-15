@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	catalogv1 "example.com/shop/internal/gen/go/shop/catalog/v1"
+	"example.com/shop/internal/platform/budget"
 	"example.com/shop/internal/shared/productid"
 	"example.com/shop/services/orders/internal/orders"
 	"google.golang.org/grpc"
@@ -34,15 +35,7 @@ func (c *Client) GetProduct(ctx context.Context, productID string) (orders.ItemS
 	if !productid.Valid(productID) {
 		return orders.ItemSnapshot{}, orders.ErrInvalidRequest
 	}
-	now := time.Now()
-	deadline := now.Add(c.timeout)
-	if end, ok := ctx.Deadline(); ok {
-		reserve := min(end.Sub(now)/2, 100*time.Millisecond)
-		if latest := end.Add(-reserve); latest.Before(deadline) {
-			deadline = latest
-		}
-	}
-	rpcCtx, cancel := context.WithDeadline(ctx, deadline)
+	rpcCtx, cancel := budget.Child(ctx, c.timeout, 100*time.Millisecond)
 	defer cancel()
 	if err := rpcCtx.Err(); err != nil {
 		return orders.ItemSnapshot{}, err

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"mime"
 	"net/http"
 	"os"
@@ -70,7 +69,7 @@ func WriteJSON(ctx context.Context, w http.ResponseWriter, status int, value any
 	responseHeaders(w, "application/json")
 	w.WriteHeader(status)
 	if event != "" {
-		slog.InfoContext(ctx, event, "status", status)
+		logOutcome(ctx, status, event)
 	}
 	_, _ = w.Write(result)
 	return nil

@@ -31,7 +31,7 @@ Use [bootstrap](../internal/platform/bootstrap/app.go) to load server settings, 
 
 Use [pgapp](../internal/platform/bootstrap/pgapp/app.go) when a process owns a PostgreSQL pool. It calls `pg.Open` with the server profile, registers the pool for cleanup after a successful ping and enables pool metrics only when telemetry export is enabled. Every nonlocal target including fallbacks must use verified TLS. A stateless service can import `bootstrap` without importing pgx.
 
-Register clients with `app.CloseClient` or custom steps with `app.OnShutdown` while building. Cleanup also runs when a later startup step fails. On shutdown the process drains requests, executes client and worker steps in registration order, flushes telemetry and closes the pool. All steps share the remaining shutdown budget. Supply only public resource names and safe errors. See the [Orders wiring](../services/orders/internal/app/run.go) for a service that uses both transports.
+Register clients with `app.CloseClient` or custom steps with `app.OnShutdown` while building. Cleanup also runs when a later startup step fails. Workers start only after the listeners bind. Shutdown cancels workers, drains requests, joins workers, runs client steps in registration order, flushes telemetry and closes the pool. All steps share one deadline. Supply only public resource names and safe errors. See the [Orders wiring](../services/orders/internal/app/run.go) for a service that uses both transports.
 
 ### Transport responsibilities
 
@@ -42,9 +42,17 @@ Register clients with `app.CloseClient` or custom steps with `app.OnShutdown` wh
 | [httpclient](../internal/platform/httpclient) | Instrumented, reusable HTTP client for trusted peers, redirect refusal and bounded response reads | Choose a trusted destination, send a request with its context, check the status, decide whether replay is safe and close idle connections. |
 | [testkit](../internal/platform/testkit/app.go) | Loopback addresses, health checks, cancellation and listener release under the integration tag | Provide dependency settings and exercise the real operation. Use [pgtest](../internal/platform/pgtest) for database assertions. |
 
-Use `httpx.WithTimeout` on the mounted handler. It bounds body reads and respects an earlier caller deadline. Use `RejectBeforeRead` for an early refusal and `Problem` after consuming the body. `ReadJSON` writes a problem on failure. Return immediately when it reports false. `WriteJSON` prepares the response before committing headers. A client disconnect after commitment cannot justify a second write or a second call to the business operation.
+Start a JSON operation with [httpx.Post](../internal/platform/httpx/operation.go). Provide a path, a positive timeout and body limit, and either a typed `Handle` or a per-request `Bind` function. `Bind` can verify access and bind a request key before body reads. `Valid` checks the decoded shape. The operation owns business decisions. The optional error mapper selects public problem codes. Use fixed event names. The platform records the status and elapsed time. [Orders](../services/orders/internal/httpapi/handler.go) uses binding and [Quotes](../services/quotes/internal/httpapi/quote.go) uses a direct handler. The read-only validation example also accepts GET and HEAD and returns 204 via `httpx.Validate`.
 
-The gRPC server bounds unary handlers to two seconds. The client adds no retry policy. Keep time for subsequent work, as [Orders does before persistence](../services/orders/internal/catalogclient/client.go). A caller that loses confirmation after a write must follow that operation's recovery contract.
+Use ordinary `http.Handler` for signed raw bodies, streams and other protocols. `httpx.WithTimeout` bounds body reads and respects an earlier caller deadline. Use `RejectBeforeRead` for an early refusal and `Problem` after consuming the body. `ReadJSON` writes a problem on failure. Return immediately when it reports false. `WriteJSON` prepares the response before committing headers. A disconnect after commitment cannot justify a second write or a second call to the business operation.
+
+`httpx.LoadConfig` reads `HTTP_ADDR` and `REQUEST_TIMEOUT`. `grpcx.LoadServer` reads `GRPC_ADDR`, `RPC_TIMEOUT` and the TLS settings. Both timeouts default to two seconds. `grpcx.LoadClient` validates the peer address, transport credentials and timeout. `Connect` registers cleanup with the app. A positive parent budget must exceed the child timeout.
+
+Use [budget.Child](../internal/platform/budget/budget.go) for downstream work and call its cancel function. It caps the call at the configured timeout and can reserve up to half of the parent's remaining time. [Orders](../services/orders/internal/catalogclient/client.go) reserves up to 100 ms for persistence. The client adds no retry policy. A caller that loses confirmation after a write must follow that operation's recovery contract.
+
+Keep protocol-specific clients with two or more consumers in `internal/clients/<peer>`. The [Inventory client](../internal/clients/inventory/client.go) checks response identity, explicit stock presence, cancellation and remote failures. Each consumer owns the decision that follows. The platform cannot depend on these clients, generated service protocols or domain rules. A business package cannot import logging, telemetry or process settings. Orders reports [typed outcomes](../services/orders/internal/orders/create.go) and [the diagnostics adapter](../services/orders/internal/diagnostics/events.go) chooses stable event names and severity.
+
+Use `testkit.CheckJSONEndpoint` on an isolated handler with synthetic dependencies. Supply a valid JSON object, headers, body limit and expected status. The suite sends multiple requests including boundary sizes. Use `rpctest.Check` for unary RPCs with a required string key. It checks real loopback calls for valid, empty, oversized and canceled requests. Keep business tests for response contents and failure side effects in the service.
 
 For bounded HTTP exchanges use `httpclient.Do(client, request, limit)` with a positive byte limit. It closes the response and returns the status even for non-2xx replies. On error discard the data. A zero status means there is no usable response. Do not log raw URLs, request bodies or errors returned by the underlying HTTP client. The transport connects directly and does not follow redirects. User-supplied destinations require a separate access policy.
 
@@ -52,7 +60,9 @@ The services use Go's `net/http`, `encoding/json/v2` and `sync.WaitGroup.Go`. Te
 
 ## Processes without a public listener
 
-A worker can use `server.ListenAdmin(startup, cfg.AdminAddr, check)` and the same `Serve` and `DrainStep` calls as a service with public traffic. The worker owns its queue and active jobs. Stop fetching jobs on termination, drain or persist unfinished work, and keep the pool open until those jobs release their connections. Readiness alone cannot stop a subscription. Test recovery from a crash after a durable effect but before acknowledgment.
+Register a [periodic job](../internal/platform/worker/worker.go) through `worker.Start` inside the build callback. Return its readiness function as `bootstrap.API{Ready: ready}`. The worker waits one interval before starting and another full interval after each job. Jobs never overlap within a loop. A failed, panicked or overdue job fails readiness until recovery. The worker records fixed technical events and starts a trace for each iteration.
+
+Honor cancellation in all job dependencies. Go cannot forcibly stop a blocked callback. If it outlives the shutdown budget, shutdown reports an error and skips later cleanup steps to avoid closing resources underneath active work. A periodic worker has no durable delivery guarantee. For a queue, the service owns acknowledgment and recovery after a durable effect.
 
 ## How `POST /orders` works
 

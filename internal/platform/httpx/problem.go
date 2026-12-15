@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"example.com/shop/internal/platform/server"
 )
@@ -43,14 +44,24 @@ func OperationError(ctx context.Context, w http.ResponseWriter, err error) {
 }
 
 func Problem(ctx context.Context, w http.ResponseWriter, status int, code, detail string) {
+	logOutcome(ctx, status, code)
+	writeProblem(w, status, code, detail)
+}
+
+type startedAt struct{}
+
+func logOutcome(ctx context.Context, status int, event string) {
 	level := slog.LevelInfo
 	if status == http.StatusInternalServerError {
 		level = slog.LevelError
 	} else if status >= 500 {
 		level = slog.LevelWarn
 	}
-	slog.Log(ctx, level, code, "status", status)
-	writeProblem(w, status, code, detail)
+	if start, ok := ctx.Value(startedAt{}).(time.Time); ok {
+		slog.Log(ctx, level, event, "status", status, "duration", time.Since(start))
+		return
+	}
+	slog.Log(ctx, level, event, "status", status)
 }
 
 func responseHeaders(w http.ResponseWriter, contentType string) {

@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"time"
@@ -10,42 +11,34 @@ import (
 	"__MODULE__/internal/platform/httpx"
 )
 
+type request struct {
+	Name string `json:"name"`
+}
+
+var errInvalidName = errors.New("invalid name")
+
 func New(validate func(context.Context, string) (bool, error), timeout time.Duration) http.Handler {
-	return httpx.WithTimeout(timeout, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx := r.Context()
-		w.Header().Set("Cache-Control", "no-store")
-		if r.URL.EscapedPath() != "/validate" {
-			httpx.RejectBeforeRead(w, r, 404, "not_found", "No such route.")
-			return
-		}
-		var input struct {
-			Name string `json:"name"`
-		}
-		switch r.Method {
-		case http.MethodGet, http.MethodHead:
-			values, err := url.ParseQuery(r.URL.RawQuery)
-			if err != nil || len(values["name"]) != 1 || !utf8.ValidString(values.Get("name")) {
-				httpx.RejectBeforeRead(w, r, 400, "invalid_request", "Provide a single UTF-8 name.")
+	return httpx.Validate("/validate", httpx.Operation[request, struct{}]{
+		Timeout: timeout, BodyLimit: 16 << 10, InvalidDetail: "Provide a single UTF-8 name.",
+		Handle: func(ctx context.Context, input request) (struct{}, error) {
+			ok, err := validate(ctx, input.Name)
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return struct{}{}, ctxErr
+			}
+			if err == nil && !ok {
+				err = errInvalidName
+			}
+			return struct{}{}, err
+		},
+		Error: func(ctx context.Context, w http.ResponseWriter, err error) {
+			if errors.Is(err, errInvalidName) {
+				httpx.Problem(ctx, w, 400, "invalid_request", "Provide a valid name.")
 				return
 			}
-			input.Name = values.Get("name")
-		case http.MethodPost:
-			if !httpx.ReadJSON(ctx, w, r, 16<<10, &input, "Provide a name.") {
-				return
-			}
-		default:
-			w.Header().Set("Allow", "GET, HEAD, POST")
-			httpx.RejectBeforeRead(w, r, 405, "method_not_allowed", "Use GET, HEAD or POST.")
-			return
-		}
-		ok, err := validate(ctx, input.Name)
-		switch {
-		case ctx.Err() != nil || err != nil:
 			httpx.Problem(ctx, w, 503, "unavailable", "Validation unavailable.")
-		case !ok:
-			httpx.Problem(ctx, w, 400, "invalid_request", "Provide a valid name.")
-		default:
-			w.WriteHeader(http.StatusNoContent)
-		}
-	}))
+		},
+	}, func(values url.Values) (request, bool) {
+		name := values.Get("name")
+		return request{Name: name}, len(values["name"]) == 1 && utf8.ValidString(name)
+	})
 }

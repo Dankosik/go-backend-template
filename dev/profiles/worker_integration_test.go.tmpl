@@ -5,6 +5,7 @@ package app_test
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
 	"time"
 
@@ -26,11 +27,14 @@ func TestWorkerPolls(t *testing.T) {
 	}))
 	t.Cleanup(target.Close)
 	worker := testkit.LocalApp(t, "")
+	if port := os.Getenv("DB_PORT"); port != "" {
+		t.Setenv("DATABASE_URL", "postgres://__SERVICE___app:__SERVICE___app@127.0.0.1:"+port+"/__SERVICE__?sslmode=disable")
+	}
 	t.Setenv("POLL_URL", target.URL)
 	worker.Start(t, app.Run)
 	select {
 	case <-polled:
-	case <-time.After(5*time.Second):
+	case <-time.After(5 * time.Second):
 		t.Fatal("no poll received")
 	}
 }

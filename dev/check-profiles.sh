@@ -27,7 +27,10 @@ done
 for profile in http http-postgres grpc grpc-postgres http-grpc worker; do
     just add-service "$prefix-$profile" "$profile"
 done
-shellcheck services/"$prefix"-*/smoke.sh services/"$prefix"-*/cmd/*/smoke.sh
+just add-service "$prefix-composed" http --grpc-client=inventory --http-client --grpc-client="$prefix-http-grpc"
+just add-component "$prefix-composed" postgres --apply >/dev/null
+just add-service "$prefix-poller" worker --postgres --grpc-client=inventory
+shellcheck -x services/"$prefix"-*/smoke.sh services/"$prefix"-*/cmd/*/smoke.sh
 just _fresh
 if [[ $mode == full ]]; then
     just integration
