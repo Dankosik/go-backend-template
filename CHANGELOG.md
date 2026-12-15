@@ -1,10 +1,23 @@
-# Журнал изменений шаблона
+# Changelog
 
-Здесь фиксируются изменения исходного дерева шаблона. У сервисов собственная история выкладок. Для каждого тега укажите затронутые пути, необходимые действия в копиях, порядок миграции или переноса исправления и способ проверки результата.
+Template tags identify source snapshots. Track deployed service versions separately.
 
-## 1.0.0 · 15 декабря 2026 года
+## 1.1.0 · 2026-12-15
 
-- Первый публичный выпуск шаблона под [лицензией MIT](LICENSE).
+- Services can use the common HTTP lifecycle and JSON logging without configuring PostgreSQL or importing exporters. Both demo services register pool metrics via otelpgx when OTLP export is enabled.
+- Orders checks transaction mode and both SQL plans using one pgx batch. Integration tests exercise conflict arbitration, cancellation, recovery and an exhausted pool.
+- HTTP and RPC adapters reuse their service's validation rules and log stable failure events. The Orders client depends only on GetProduct.
+- The smoke suite checks missing and untrusted client certificates, graceful and forced shutdown, read-only database recovery, pool signals and marker redaction.
+- Service discovery checks the actual Go commands. The new `just pr <full-base-sha>` recipe includes the compatibility matrix and evidence. Added bodyclose, errorlint, govet.nilness and weekly Dependabot checks.
+- Documentation, fixtures and contribution instructions are in English. See [AGENTS.md](AGENTS.md) for repository rules.
 
-- Добавлены независимо собираемые Catalog и Orders в одном Go-модуле, контракт `shop.catalog.v1`, локальный HTTP API черновиков и миграции PostgreSQL для каждой БД. Вторая миграция Catalog добавляет необязательное `display_title`. Поле `title` сохраняется для совместимости.
-- Добавлены команды проверки контрактов, сборки и проверки образов, инструкции по диагностике сбоев, репетиции отдельного отката Orders и замене примера на Profiles. `just evidence` собирает локальные материалы для закрытого выпуска.
+### Upgrading from 1.0.0
+
+- Update imports from `observe.Logger` to `logging.Logger`. Load database settings with `pg.LoadSettings` and opt in to `server.CollectorEndpoint`. Use an unset `APP_ENV` or `local` for local recipes. An explicitly empty profile now fails.
+- Exported trace and metric resources contain only service name and version. Check dashboards that used other attributes from `OTEL_RESOURCE_ATTRIBUTES`.
+- No new migration or wire change is required. The Orders migration lost an explanatory comment, so its file checksum differs. Keep previous release archives intact. Running `just seed` refreshes the demo product titles. Existing order snapshots stay unchanged.
+- Verify with `just pr` against the previous commit. Roll back each service with its previous image and matching configuration.
+
+## 1.0.0 · 2026-12-15
+
+Initial [MIT](LICENSE) release with independent Catalog and Orders images, the `shop.catalog.v1` contract, the draft HTTP API, PostgreSQL migrations, OpenTelemetry, local development tools and CI. Catalog already supports optional `display_title` and falls back to `title` on the client.

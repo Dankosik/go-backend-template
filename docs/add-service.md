@@ -1,8 +1,14 @@
-# Как добавить сервис
+# Add a service
 
-Определите владельца бизнес-правила, операцию, источник данных и минимальную единицу отката. Если меняется только профиль нагрузки, рассмотрите ещё одну команду в `cmd` существующего сервиса. Для второго бинарника одного владельца потребуется явно описать цель сборки.
+Identify the owner, operation, data source and rollback unit. If only load differs, consider running another instance of an existing service.
 
-1. Выберите имя, подходящее под `[a-z][a-z0-9-]*`. Создайте `services/<name>/cmd/<name>/main.go` и `services/<name>/internal/app`. Оставьте в `main` загрузку настроек, запуск приложения и выход с ненулевым кодом при ошибке. Подключите только те адаптеры, которые нужны операции.
-2. Опишите вход, результат, ошибки и предельное время операции. Тестируйте бизнес-правила в их пакете, сетевой контракт проверяйте через реальный транспорт. Если сервис хранит данные, выделите ему свою БД, отдельные роли для приложения и мигратора и каталог миграций под `services/<name>`.
-3. В README сервиса укажите владельца, настройки, границы доверия, порядок запуска и остановки, условия готовности, поведение при отказах зависимостей и процедуру отката. Добавьте пути в `CODEOWNERS` и правила depguard. Согласуйте с потребителями порядок изменения публичного протокола.
-4. Выполните `just test <name>`, `just build <name>` и `just image <name>`. Рецепты находят цель по пути к команде. Запустите собранный образ, проверьте операцию и завершение по `SIGTERM`. Включите эти проверки в CI. Для автономной операции не требуйте запуска посторонних сервисов.
+1. Choose a name matching `^[a-z][a-z0-9-]*$`. Create a `main` package in `services/<name>/cmd/<name>`. Keep signal handling, the call to `app.Run` and a nonzero exit on failure in `main`. Wire [shared packages](architecture.md) and adapters in `services/<name>/internal/app`.
+2. Define input, result, errors and a deadline. Test business rules in their package and network contracts over the actual transport. Skip PostgreSQL entirely for a stateless service. For persistent storage, provision a separate database, application and migration roles, and `services/<name>/migrations`. Extend local provisioning and test the migrations.
+3. Document ownership, settings, trust boundaries, startup, readiness, shutdown, dependency failures and rollback in the service README. Add paths to [CODEOWNERS](../.github/CODEOWNERS) and the depguard `business` rule in [.golangci.yml](../.golangci.yml). Coordinate protocol changes with consumers.
+4. Run `just check`, `just test <name>`, `just build <name>`, `just run <name>` and `just image <name>`. Start the image, exercise the operation and verify shutdown on `SIGTERM`. Add those checks to CI. The shop's `smoke` and `matrix` scenarios only cover Catalog and Orders.
+
+## How recipes discover commands
+
+[dev/service.sh](../dev/service.sh) compares all directories under `services/` with the `main` packages visible to `go list` across the module. Each service needs exactly one command at the path above. The filename is arbitrary. A missing command or an extra command elsewhere fails validation even for a single-service build. Supporting a second binary requires updating discovery and build rules.
+
+Leave `APP_ENV` unset or set it to `local` for local runs. When a migrations directory exists, `just run` supplies the local `DATABASE_URL`. Without it, the recipe leaves database settings untouched and `just migrate <name>` reports that there are no migrations.

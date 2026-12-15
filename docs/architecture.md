@@ -1,19 +1,29 @@
-# Границы сервисов
+# Service boundaries
 
-Один Go-модуль позволяет изменить общий пакет и проверить всех его потребителей в одном PR. У каждого сервиса своя команда `services/<name>/cmd/<name>/main.go`, отдельный процесс, образ и цикл выпуска. Разделение модуля стоит пересмотреть, если командам понадобятся разные права на чтение кода, несовместимые версии зависимостей или Go SDK для внешних потребителей.
+One Go module lets a team change a shared package and test all its callers in one PR. Each service has a command in `services/<name>/cmd/<name>`, its own process and image, and an independent release cycle. Revisit the module boundary if teams need separate source access, incompatible dependencies or a public Go SDK.
 
-| Владелец | Область ответственности | Граница |
+| Owner | Owns | Boundary |
 |---|---|---|
-| Catalog | Опубликованные товары, своя БД и миграции, `api/proto/shop/catalog/v1` | Возвращает снимок через `GetProduct`. У Orders нет доступа к БД Catalog. |
-| Orders | [HTTP API](../api/http/orders.md), создание черновика, своя БД и миграции | `catalogclient` проверяет ответ Catalog и преобразует его в локальный `ItemSnapshot`. В бизнес-правилах нет сгенерированных типов. |
-| Платформа | Инструменты, сборка, CI, `internal/platform` | `observe` отвечает за телеметрию, `pg` открывает пул с лимитом подключений, `server` задаёт общие настройки процессов и порядок остановки слушателей. Общие пакеты не импортируют сервисы и сгенерированный код. |
+| Catalog | Published products, database, migrations and [gRPC schema](../api/proto/shop/catalog/v1/catalog.proto) | Returns a snapshot through `GetProduct`. Orders has no access to the Catalog database. |
+| Orders | [HTTP API](../api/http/orders.md), drafts, database and migrations | `catalogclient` validates the Catalog response and maps it to a local `ItemSnapshot`. Generated types stay in adapters. |
+| Platform | Tooling, builds, CI and `internal/platform` | Shared packages cannot import services or generated application protocols. |
 
-`cmd` передаёт управление `internal/app`, где конструкторы связывают адаптеры с бизнес-операцией. Интерфейс определяет пакет, которому он нужен. Вложенный `internal` в Go закрывает внутренние пакеты от соседнего сервиса. Правила depguard запрещают бизнес-пакетам импортировать транспорт, драйверы и адаптеры. Корневые контрактные тесты обращаются к сервисам по сети. Тесты внутренних конструкторов находятся в сервисе-владельце. `CODEOWNERS` указывает, кому направлять изменения на ревью. Обязательные согласования настраиваются отдельно.
+Each `main` handles signals and calls `internal/app`. The app loads settings, wires adapters to business operations and closes resources after requests finish. The package that consumes an interface defines it.
 
-## Путь `POST /orders`
+Go's nested `internal` directories keep service internals private. [Depguard rules](../.golangci.yml) enforce the platform boundary and restrict imports of adapters, generated types, HTTP, gRPC and database packages in business code. Root contract tests call services over the network. Test private constructors in the owning service. [CODEOWNERS](../.github/CODEOWNERS) routes reviews. Configure required approvals separately.
 
-1. Orders ищет черновик в своей БД по паре `(buyer_id, request_key)`. Если параметры совпали, возвращает сохранённый снимок без RPC. Если по этому ключу уже записаны другие параметры, возвращает конфликт.
-2. Если записи нет, Orders вызывает Catalog **до** открытия транзакции записи. Адаптер проверяет снимок, бизнес-пакет сверяет цену и валюту с ожиданиями покупателя.
-3. Orders записывает черновик и исходные параметры. Уникальность пары обеспечивает БД. При конкурентной вставке Orders читает победившую запись, сверяет параметры и возвращает её результат либо конфликт. Черновик не резервирует товар и не инициирует оплату.
+## Choosing shared packages
 
-Схемы protobuf задают RPC-контракт. `just generate` пересоздаёт `internal/gen/go`. Ручные правки туда не вносят. Бизнес-типы остаются локальными даже при совпадении полей. Общий пакет оправдан, когда нескольким потребителям нужна одна и та же гарантия. У очереди, кеша или дополнительного модуля должна быть конкретная задача доставки, согласованности или версионирования.
+- `server.Load` reads the process profile, version, log level, admin address and startup and shutdown budgets. `logging.Logger` writes JSON through `log/slog` without the OpenTelemetry SDK or PostgreSQL.
+- Services using PostgreSQL call `pg.LoadSettings` and pass the DSN and connection limit to `pg.Open` or `pg.OpenVerified`. Other services can skip database configuration entirely.
+- For [telemetry](../internal/platform/observe/README.md), read the endpoint with `server.CollectorEndpoint` and call `observe.Start` before instrumenting transports. With export enabled, call `pgmetrics.Record` after opening the single process-lifetime pool.
+
+The services use Go's `net/http`, `encoding/json/v2` and `sync.WaitGroup.Go`. Tests use `t.Context()` to scope work to the test and `testing/synctest` to exercise timers without wall-clock sleeps. Separate [integration and smoke tests](operations.md) cover real network and database behavior.
+
+## How `POST /orders` works
+
+1. Orders looks up the draft by `(buyer_id, request_key)`. Matching input returns the stored snapshot without an RPC. Different input for the same key returns a conflict.
+2. On a miss, Orders calls Catalog **before** opening a write transaction. The adapter validates the snapshot. The business operation compares the price and currency to the buyer's expectations.
+3. Orders stores the draft and accepted input. PostgreSQL enforces key uniqueness. If another insert wins, Orders reads the committed row, checks the input and returns that result or a conflict. Drafts neither reserve stock nor initiate payment.
+
+Protobuf defines the wire contract. Regenerate `internal/gen/go` with `just generate` and keep business types local even when fields match. Share code only when multiple consumers need the same guarantee.

@@ -1,33 +1,47 @@
-# Эксплуатация локального примера
+# Operate the local example
 
-Используйте синтетические данные и публикуйте порты только на loopback. `just run <name>` задаёт `APP_ENV=local`. Вне этого режима Orders отказывается запускаться. Взаимный TLS на соединении с Catalog удостоверяет сервисы. Для покупателей нужна отдельная аутентификация. Требования к внешнему окружению перечислены в [политике безопасности](../SECURITY.md).
+Use synthetic data and publish ports only on loopback. Orders assigns every request to the same test buyer, `demo-buyer`, and refuses to start outside `APP_ENV=local`. Local gRPC runs without TLS by default. The test stack uses mTLS to verify service certificates. Buyers need separate [authentication and authorization](../SECURITY.md).
 
-## Адреса и сроки по умолчанию
+For `just run <name>` and `just migrate <name>`, leave `APP_ENV` unset or set it to `local`. Both recipes select the local profile. Any other value, including an empty string, fails the recipe. This also affects checks that invoke `just migrate`.
 
-| Процесс | Рабочий адрес | Административный адрес | Особенности |
+## Addresses and budgets
+
+| Process | Public address | Admin address | Other settings |
 |---|---|---|---|
-| Catalog | `GRPC_ADDR=127.0.0.1:9090` | `ADMIN_ADDR=127.0.0.1:8081` | Для текущей версии нужна миграция Catalog `00002_display_title.sql`. |
+| Catalog | `GRPC_ADDR=127.0.0.1:9090` | `ADMIN_ADDR=127.0.0.1:8081` | Requires `00002_display_title.sql`. |
 | Orders | `HTTP_ADDR=127.0.0.1:8080` | `ADMIN_ADDR=127.0.0.1:8082` | `CATALOG_TARGET=127.0.0.1:9090`, `REQUEST_TIMEOUT=2s`, `CATALOG_TIMEOUT=500ms`. |
 
-У каждого процесса свой обязательный `DATABASE_URL`. Значения по умолчанию для обоих сервисов — `DB_MAX_CONNS=10`, `STARTUP_TIMEOUT=5s`, `SHUTDOWN_TIMEOUT=10s`, `SERVICE_VERSION=dev`, `LOG_LEVEL=info`. `just up` запускает БД на локальном порту `55432`, если `DB_PORT` не задан. `just down` сохраняет том с данными.
+Each process needs its own `DATABASE_URL`. Both default to `DB_MAX_CONNS=10`, `STARTUP_TIMEOUT=5s`, `SHUTDOWN_TIMEOUT=10s`, `SERVICE_VERSION=dev` and `LOG_LEVEL=info`. `just up` binds PostgreSQL to local port 55432 unless `DB_PORT` overrides it. `just down` preserves the data volume.
 
-Проверяйте `GET /livez` и `GET /readyz` на административном адресе сервиса. Первая проверка означает, что процесс может ответить. Для готовности необходим доступ к ожидаемой схеме собственной БД. После начала остановки сервис снимает готовность. Ошибка при запуске может возникнуть ещё до открытия портов. В этом случае соединение установить не удастся. Ответ `503` на `/readyz` означает, что запрос дошёл до работающего процесса.
+On the admin address, `GET /livez` checks that the process can respond. `GET /readyz` gives the service 500 ms to check its own database. Catalog checks column access. [Orders](../services/orders/README.md) checks write mode and query plans. Readiness drops during shutdown. Startup checks can fail before ports open. A `503` from `/readyz` means the request reached a running process.
 
-## Диагностика
+## Troubleshooting
 
-| Симптом | Действия |
+| Symptom | Action |
 |---|---|
-| БД недоступна | Проверьте нужный экземпляр PostgreSQL, сеть, имя БД, права роли приложения и занятость пула. Выполняйте проверку с правами приложения. Восстановите доступ и дождитесь `200` от `/readyz`. Сам по себе отказ БД не требует перезапуска процессов. |
-| Подключение есть, проверка схемы не проходит | В сеансе с правами мигратора нужной БД выполните `goose -dir services/<name>/migrations status` с настроенным подключением Goose. Сверьте результат с записью о выпуске, проверьте столбцы и права. Ожидаемые ревизии для этой версии — `2` у Catalog и `1` у Orders. Выясните состояние прерванной работы перед применением следующих миграций. Не редактируйте применённые миграции, не удаляйте том и не выдавайте приложению права DDL. |
-| Создание черновиков задерживается, сохранённые повторы проходят | Проверьте `/readyz` Catalog, `CATALOG_TARGET`, имя сервера в сертификате, доверенные корни и длительность RPC. Сопоставьте `CATALOG_TIMEOUT` с остатком `REQUEST_TIMEOUT`. Клиент оставляет на запись половину оставшегося времени, но не более 100 мс. Автоматического повтора RPC нет. Сохранённому повтору нужна только БД Orders. |
-| Остановка прервалась | Прекратите направлять новые запросы. Запишите сигнал, изменение готовности, активные запросы и время выхода. Проверьте, что внешний срок остановки превышает `SHUTDOWN_TIMEOUT` с запасом на завершение процесса. Найдите зависшие RPC, SQL-запросы и невозвращённые соединения пула. Пул и исходящие клиенты закрывают после завершения обработчиков. При принудительной остановке черновик мог сохраниться, даже если ответ не дошёл. |
+| Database unavailable | Check the instance, network, database name, application privileges and pool utilization. Test as the application role. Restore access and wait for `/readyz` to return `200`. A database outage alone does not require restarting services. |
+| Orders reads succeed but readiness returns `503` | Run `SHOW transaction_read_only` as the application role on the same node. Verify that the node accepts writes, the role has INSERT and the unique constraint on `(buyer_id, request_key)` is `NOT DEFERRABLE`. |
+| Connection works but schema checks fail | With Goose configured for the correct database and migrator, run `goose -dir services/<name>/migrations status`. Compare with the release record, columns and grants. Expect Catalog 2 and Orders 1. Investigate interrupted work before proceeding. Preserve applied migrations and volumes. Keep DDL privileges off the application role. |
+| New drafts stall but replays succeed | Check Catalog readiness, `CATALOG_TARGET`, the certificate name, trusted roots and RPC latency. Compare `CATALOG_TIMEOUT` with the remaining request budget. Orders reserves half that remainder, up to 100 ms, for persistence. The adapter does not retry. Replays only need the Orders database. |
+| Shutdown interrupted | Stop sending traffic. Record the signal, readiness, active work and exit time. Allow more than `SHUTDOWN_TIMEOUT` externally. Check pending RPCs, SQL and unreleased pool connections. Clients and pools close after handlers drain. A draft might persist even if the response was lost. |
 
-При обрыве HTTP-ответа БД могла уже подтвердить запись сервису. Код `503 outcome_unknown` означает, что сам Orders не получил подтверждения от БД. В обоих случаях **повторите запрос для того же покупателя с прежними ключом и параметрами**. Сверьте ID и снимок при повторе.
+A dropped HTTP response can follow a successful commit. A `503 outcome_unknown` means Orders itself missed confirmation from PostgreSQL. In either case, **retry for the same buyer with the original key and input**. Compare the returned ID and snapshot.
 
-## Трассы и проверки сбоев
+## Traces and pool pressure
 
-Для локальной трассировки запустите `just telemetry`. Перед запуском обоих сервисов задайте `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318` с учётом `OTEL_PORT`. Найдите запись Orders по сервису и версии в JSON-журнале. По `trace_id` проследите запрос через HTTP Orders, исходящий RPC и gRPC Catalog. Сравните гистограммы длительности по кодам ответа, отдельно проверьте ожидание соединений пула. Сбой экспорта сам по себе не снимает готовность. См. [правила телеметрии](../internal/platform/observe/README.md).
+Run `just telemetry`. Before starting both services, set `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318`, adjusting for `OTEL_PORT`. Submit a fresh key. Use the Orders JSON log's `trace_id` to find the incoming HTTP request, outbound RPC and Catalog call in `docker compose -f dev/compose.yaml logs collector`. Export failure alone does not affect readiness.
 
-`just integration` создаёт отдельный проект Compose и БД на свободном порту. `dev/test-stack.sh` дважды запускает миграции обоих сервисов, загружает демоданные и выполняет интеграционные тесты пакетов сервисов с `-count=1 -race`. Тест потери подтверждения фиксирует настоящую транзакцию и имитирует обрыв при чтении ответа на `COMMIT`.
+Compare `pgxpool.acquired_connections` with `pgxpool.max_connections` per service. Check changes in both `pgxpool.empty_acquire_wait_time` and `pgxpool.canceled_acquires`. The first counts wait time for successful acquisitions. A timeout may increase only the second. See [telemetry details](../internal/platform/observe/README.md).
 
-После `just images` запустите `just smoke`. На отдельном стенде с временными сертификатами и коллектором скрипт запускает оба образа и контрактные тесты, в том числе проверку отказа недоверенному TLS-клиенту. Затем проверяет сохранённый повтор и новый запрос при остановленном Catalog, `/livez` и `/readyz` при остановленной БД, восстановление после запуска БД, завершение по `SIGTERM`, три участка трассы и гистограммы длительности. При выходе скрипт удаляет ресурсы своего проекта, включая тома и временные сертификаты. Не записывайте в диагностику ключи запросов, идентификаторы покупателей, тела запросов и строки подключения.
+## Failure and recovery checks
+
+`just integration` covers an existing Catalog row through migration 1 to 2, repeated migrations, permissions, concurrent writes and busy pool metrics. The lost-confirmation test commits a real transaction and simulates a dropped `COMMIT` reply. Tests under `internal` and `services` run with `-count=1 -race`.
+
+After `just images`, run `just smoke`. A collector and temporary certificates support these checks against the actual images.
+
+- Catalog rejects missing and untrusted client certificates. A trusted client completes an RPC after each refusal.
+- Orders drops readiness in read-only mode, on loss of INSERT and on removal of the unique constraint. Tests cover replay and fresh requests while Catalog is down, health during a database outage and recovery.
+- On `SIGTERM` during an insert, releasing the lock within the drain window allows a `201` response and exit code 0. Holding it past that window forces shutdown and exit code 1.
+- The collector receives three spans with the same trace ID, duration histograms and both pools' metrics. The script checks service and collector logs for a synthetic private marker.
+
+The [test script](../dev/test-stack.sh) creates an isolated Compose project on free ports per run and removes its resources on exit. Keep request keys, buyer IDs, bodies and connection strings out of diagnostics.
