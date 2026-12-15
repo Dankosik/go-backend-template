@@ -13,16 +13,13 @@ cp .dockerignore .gitignore AGENTS.md LICENSE go.mod go.sum "$tmp/"
 cp build/Dockerfile "$tmp/build/"
 cp docs/runtime.md "$tmp/docs/"
 cp dev/starter/{README.md,justfile} "$tmp/"
-cp dev/{common.just,service.sh,new-service.sh,smoke.sh,evidence.sh} "$tmp/dev/"
+cp dev/{common.just,service.sh,boundaries.sh,new-service.sh,smoke.sh,evidence.sh} "$tmp/dev/"
 cp -R dev/http "$tmp/dev/"
 mkdir "$tmp/internal/platform/logging"
 cp .github/workflows/ci.yml "$tmp/.github/workflows/"
 yq 'del(.updates[] | select(.package-ecosystem == "docker-compose"))' .github/dependabot.yml >"$tmp/.github/dependabot.yml"
 source_module=$(go list -m -f '{{.Path}}')
-export source_module module
-yq '.linters.settings.depguard.rules.business.files |= map(select(contains("/domain/") or startswith("!"))) |
-    del(.linters.settings.depguard.rules.transports.deny[] | select(.pkg | startswith(strenv(source_module) + "/services/"))) |
-    (.linters.settings.depguard.rules[].deny[].pkg | select(. == strenv(source_module) + "/" or startswith(strenv(source_module) + "/"))) |= (strenv(module) + .[strenv(source_module) | length:])' .golangci.yml >"$tmp/.golangci.yml"
+yq '.linters.settings.depguard.rules.business.files |= map(select(contains("/domain/") or startswith("!")))' .golangci.yml >"$tmp/.golangci.yml"
 for file in internal/platform/{logging/{logger,logger_test},server/{config,config_test,listeners,listeners_test,drain_test,guard,guard_test}}.go; do
     sed "s|\"$source_module/|\"$module/|g" "$file" >"$tmp/$file"
 done

@@ -16,7 +16,7 @@ In the generated repository, run `just doctor`, `just check`, `just run profiles
 
 ## Keep the shop or an existing API
 
-Run the source README demo on synthetic data. Use this path when you need the PostgreSQL, gRPC and mixed-version examples. Rename `example.com/shop` in the module, imports, protobuf `go_package`, depguard rules and documentation. Run `just generate` and `go mod tidy`. Keep the protobuf package and method names. Never edit generated output by hand.
+Run the source README demo on synthetic data. Use this path when you need the PostgreSQL, gRPC and mixed-version examples. Rename `example.com/shop` in the module, imports, protobuf `go_package` and documentation. Run `just generate` and `go mod tidy`. The import check reads the module name from Go. Keep the protobuf package and method names. Never edit generated output by hand.
 
 Buf's FILE rules detect a change of `go_package` even if the RPC path stays the same. For an unpublished project, review the exact schema diff and bootstrap with the renamed schema before importing it into a new repository. If GitHub Template already created the initial commit, review the initial transition separately. A normal PR against the original schema will flag that package change. Keep future PR comparisons tied to the event base. Comparing against HEAD only verifies the current tree.
 

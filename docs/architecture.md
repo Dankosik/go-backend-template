@@ -10,11 +10,11 @@ One Go module lets a team change a shared package and test all its callers in on
 
 Each `main` handles signals and calls `internal/app`. The app loads settings, wires adapters to business operations and closes resources after requests finish. The package that consumes an interface defines it.
 
-Go's nested `internal` directories keep service internals private. [Depguard rules](../.golangci.yml) enforce the platform boundary and restrict imports of adapters, generated types, HTTP, gRPC and database packages in business code. Root contract tests call services over the network. Test private constructors in the owning service. [CODEOWNERS](../.github/CODEOWNERS) routes reviews. Configure required approvals separately.
+Go's nested `internal` directories keep service internals private. [The import check](../dev/boundaries.sh) uses `go list` and the current module path. Packages outside a service cannot import it, even through public paths. Platform packages cannot import application protocols. Both checks include tests. Root contract tests call services over the network. Test private constructors in the owning service. [CODEOWNERS](../.github/CODEOWNERS) routes reviews. Configure required approvals separately.
 
 ## Choosing shared packages
 
-Depguard checks direct imports in the two example business packages and any service's `internal/domain`, including nested packages. The `transports` rule keeps pgx, database/sql, platform pool helpers and the demo storage adapters out of `httpapi` and `grpcserver`. Register the import path of each new storage adapter there. Both rules exempt tests. Other directories and transitive dependencies require review. Keep business decisions with the service that owns the data.
+Within the module, business packages may import only their own business subtree. Use `internal/domain` in new services. The two examples keep their existing business names. Keep `internal/postgres` and `internal/httpapi` or `internal/grpcserver` independent. Wire them in `app`. Transports cannot import platform pool helpers. [Depguard](../.golangci.yml) restricts direct external imports such as pgx and net/http. These layer rules exempt tests. The import check covers default, integration, smoke and combined tags on the current platform. Other build configurations and transitive dependencies require review.
 
 - `server.Load` reads the process profile, version, log level, admin address and startup and shutdown budgets. `logging.Logger` writes JSON through `log/slog` without the OpenTelemetry SDK or PostgreSQL.
 - Services using PostgreSQL call `pg.LoadSettings` and pass the DSN and connection limit to `pg.Open` or `pg.OpenVerified`. Other services can skip database configuration entirely.
