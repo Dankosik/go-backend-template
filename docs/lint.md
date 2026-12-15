@@ -1,10 +1,10 @@
 # Go validation
 
-Run `just check` at the module root with the tools pinned in [mise.toml](../mise.toml). The same recipe runs in PR and push verification. Fix existing and new findings across the whole module. Run `just pr <full-base-sha>` before submitting.
+Run `just check` at the module root with the tools pinned in [mise.toml](../mise.toml). Local unit tests can reuse cached results. PR and push verification run the same static checks and force fresh tests. Fix existing and new findings across the whole module. Run `just pr <full-base-sha>` before submitting.
 
 ## Required checks
 
-[dev/boundaries.sh](../dev/boundaries.sh) validates the [configuration](../.golangci.yml) and runs the import checks, native Go vet and golangci-lint for each build. It checks the host default, `integration`, `smoke` and `integration,smoke` separately. The last build can miss files with negative constraints. Linux amd64 with cgo disabled covers the default CI image target. Add other shipped targets or tag combinations to the same runner when needed.
+[dev/boundaries.sh](../dev/boundaries.sh) validates the [configuration](../.golangci.yml) and runs the import checks, native Go vet and golangci-lint for each build. It checks the host default, each tag from `check_tags` in the justfile, and the full combination. Both projects default to `integration,smoke`. The last build can miss files with negative constraints. Linux amd64 with cgo disabled covers the default CI image target. Add other shipped targets or tag combinations to the same runner when needed.
 
 To reproduce one build, use the same environment as the recipes.
 

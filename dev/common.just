@@ -30,21 +30,22 @@ image name command="":
 images:
     @bash dev/service.sh images
 
-check:
+check: _static
+    go test ./...
+
+_fresh: _static
+    go mod verify
+    go test -count=1 ./...
+
+_static:
     actionlint .github/workflows/ci.yml
     @bash dev/service.sh check
     @files=$(gofmt -l services internal/platform {{ extra_go_dirs }}); if [[ -n "$files" ]]; then echo "$files"; exit 1; fi
     go mod tidy -diff
-    go mod verify
-    @bash dev/boundaries.sh
-    go test -count=1 ./...
+    @bash dev/boundaries.sh "{{ check_tags }}"
 
 lint-review:
-    golangci-lint config verify -c dev/golangci.review.yml
-    @for tags in '' integration smoke integration,smoke; do \
-        echo "Reviewing tags=${tags:-default}"; \
-        golangci-lint run -c dev/golangci.review.yml --issues-exit-code 0 --build-tags="$tags" ./...; \
-    done
+    @bash dev/boundaries.sh "{{ check_tags }}" --review
 
 evidence:
     @bash dev/evidence.sh

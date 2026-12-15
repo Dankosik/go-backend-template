@@ -109,7 +109,7 @@ for target in "${targets[@]}"; do
             image=$(image_id "$target")
             trivy image --scanners vuln --severity HIGH,CRITICAL --exit-code 1 \
                 --image-src docker "$image" ;;
-        test) go test -count=1 "./services/$name/..." ;;
+        test) go test "./services/$name/..." ;;
         build) build_service "$target" ;;
     esac
 done

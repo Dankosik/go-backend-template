@@ -1,6 +1,7 @@
 import 'dev/common.just'
 
 extra_go_dirs := ""
+check_tags := "integration,smoke"
 export IMAGE_PREFIX := env_var_or_default("IMAGE_PREFIX", "app")
 
 default:
@@ -19,7 +20,7 @@ smoke:
     @bash dev/smoke.sh
 
 verify base="HEAD":
-    just check
+    just _fresh
     go test -count=1 -race ./...
     just images
     just smoke

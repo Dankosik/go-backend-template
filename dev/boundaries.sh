@@ -2,6 +2,23 @@
 set -euo pipefail
 
 export GOWORK=off GOTOOLCHAIN=local LC_ALL=C
+full_tags=${1-integration,smoke}
+variants=('')
+if [[ $full_tags == *,* ]]; then
+    IFS=, read -r -a separate <<<"$full_tags"
+    variants+=("${separate[@]}")
+fi
+if [[ -n $full_tags ]]; then variants+=("$full_tags"); fi
+
+if [[ ${2:-} == --review ]]; then
+    golangci-lint config verify -c dev/golangci.review.yml
+    for tags in "${variants[@]}"; do
+        echo "Reviewing tags=${tags:-default}"
+        golangci-lint run -c dev/golangci.review.yml --issues-exit-code 0 --build-tags="$tags" ./...
+    done
+    exit 0
+fi
+
 cd -P .
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -55,7 +72,7 @@ analyze_build() {
     golangci-lint run -c .golangci.yml --build-tags="$tags" ./... || result=1
 }
 
-for tags in '' integration smoke integration,smoke; do
+for tags in "${variants[@]}"; do
     analyze_build "$tags"
 done
 GOOS=linux GOARCH=amd64 CGO_ENABLED=0 analyze_build ''
