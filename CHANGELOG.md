@@ -2,7 +2,7 @@
 
 Template tags identify source snapshots. Track deployed service versions separately.
 
-## 1.2.0 · Unreleased
+## 1.2.0 · 2026-12-15
 
 - Every image must pass a smoke scenario. Run `just smoke` after rebuilding and before `just evidence`. Additional services supply `services/<name>/smoke.sh`. Use a separate `IMAGE_PREFIX` per concurrent checkout.
 - The version matrix starts on the base schema, creates a draft before upgrades and checks stored results through mixed revisions, rollback and a Catalog outage. Add new migrations instead of editing existing ones.
