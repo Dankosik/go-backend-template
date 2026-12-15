@@ -12,7 +12,7 @@ For a PR, GitHub checks the proposed merge commit against the PR base. To repeat
 |---|---|
 | `shellcheck dev/*.sh`, `just doctor` | Check shell scripts, tool versions and Docker, Compose and Buildx availability. |
 | `just verify <base>` | Run `check`, `contracts <base>`, race tests, `integration`, `images`, `smoke` and `security`. The last step runs govulncheck on Go code and Trivy on the images. HIGH or CRITICAL image findings fail the job. Tests with live dependencies use `-count=1`. |
-| `just matrix <base>` | Build baseline images from that commit with its own generated code. Exercise all four Catalog and Orders pairings, including rollback, against the same upgraded databases. For a standalone run, build candidate images first with `just images`. |
+| `just matrix <base>` | Build baseline images and apply the baseline migrations and seed. Create a draft before any upgrade. Rehearse all four Catalog and Orders pairings and rollback. For a standalone run, build candidate images first with `just images`. |
 | `just evidence` | Collect records in `bin/evidence/` from a clean tree. CI retains the artifact for seven days. |
 
 On a push to `main`, CI compares schemas with the pre-push commit. An initial push with an all-zero previous SHA and a manual run use the checked-out revision. These runs skip `matrix`. Locally, `contracts` and `verify` default to `HEAD`. Pass the supported revision explicitly for compatibility checks.
@@ -21,7 +21,15 @@ On a push to `main`, CI compares schemas with the pre-push commit. An initial pu
 
 `just contracts <base>` checks Buf formatting, lint and breaking changes. It regenerates into a temporary directory, compares against `internal/gen/go` and rejects uncommitted changes there, including untracked files.
 
-### Upgrading from v1.0.0 to v1.1
+### Checking stored data and rollback
+
+The matrix rejects edits and deletions of existing SQL migrations relative to the supplied base. The only historical exception is the exact pair of Git blobs for the removed comment in Orders migration 1 between v1.0.0 and v1.1.0. Keep published migration archives immutable.
+
+The old processes create a draft with a mixed-case key before the first candidate migration. Each owner upgrades separately while the old processes still run. The matrix checks the original response bytes and stored values after each step and after refreshing the fixture. It also tracks drafts created by the upgraded Orders with old Catalog and by both upgraded services. After rollback, every tracked key must replay and reject a conflicting request with Catalog offline.
+
+The baseline here represents one source revision. Before release, also rehearse the actual supported digests and database revisions of each neighbor, including concurrently running instances during a rolling update.
+
+### Upgrading from v1.0.0
 
 Run `just images` and `just matrix v1.0.0` with **`CHECK_TITLE_UPGRADE` unset**. Both services already supported `display_title` in v1.0.0. Orders uses a nonempty `display_title` or falls back to `title`. Replays preserve the original snapshot across upgrades and rollback.
 
