@@ -23,6 +23,7 @@ With mTLS, Catalog presents a server certificate and requires a valid client cer
 | `DB_MAX_CONNS` | Default 10, range 1–1024. Keep DSN options `pool_min_conns` and `pool_min_idle_conns` at zero for bounded startup. |
 | `LOG_LEVEL`, `SERVICE_VERSION` | Default to `info` and `dev`. Version appears in logs and telemetry. |
 | `STARTUP_TIMEOUT`, `SHUTDOWN_TIMEOUT` | Default to 5s and 10s. Positive durations up to 5m. |
+| `READINESS_DRAIN_DELAY` | Optional route withdrawal time, default zero. Must be nonnegative and shorter than `SHUTDOWN_TIMEOUT`. |
 | `TLS_CA_FILE`, `TLS_CERT_FILE`, `TLS_KEY_FILE` | Supply all three paths for gRPC mTLS. Only local mode permits omitting all three. |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | Base OTLP/HTTP URL. An empty value disables export and pool metric registration. |
 

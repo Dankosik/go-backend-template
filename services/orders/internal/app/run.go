@@ -35,7 +35,7 @@ func Run(ctx context.Context) (err error) {
 	}
 	var drain, closeClient, closeDB server.Step
 	defer func() {
-		err = errors.Join(err, server.Shutdown(c.ShutdownTimeout, drain, closeClient, closeDB, observe.FlushStep(flush)))
+		err = errors.Join(err, server.Shutdown(c.ShutdownTimeout, drain, closeClient, observe.FlushStep(flush), closeDB))
 	}()
 	pool, err := pg.Open(startup, c.db.DatabaseURL, c.db.MaxConns)
 	if err != nil {
@@ -71,7 +71,7 @@ func Run(ctx context.Context) (err error) {
 	if err != nil {
 		return err
 	}
-	drain = server.Step{Name: "requests", Run: listeners.Drain}
+	drain = listeners.DrainStep(c.ReadinessDrainDelay)
 	cancel()
 	return listeners.Serve(ctx)
 }

@@ -21,6 +21,10 @@ On the admin address, `GET /livez` checks that the process can respond. `GET /re
 
 Shutdown steps run in order under one deadline. A `forcing request shutdown` warning precedes forced interruption. On total budget exhaustion, the error names the active step (`requests`, `catalog client`, `database` or `telemetry`) and its elapsed time. The process exits unsuccessfully even when cleanup remains blocked.
 
+When `Serve` returns, readiness fails immediately. `READINESS_DRAIN_DELAY` defaults to zero. A nonnegative duration shorter than `SHUTDOWN_TIMEOUT` keeps the public listener serving during route withdrawal. Choose it from measurements at the actual load balancer. This delay uses the same shutdown budget. With zero delay the public listener begins closing immediately.
+
+Admin remains available during the public drain. While reachable, `/readyz` reports 503 and `/livez` reports 200. Graceful shutdown gets 80% of the time remaining after the delay, then both listeners can be forced closed. Use `listeners.DrainStep(cfg.ReadinessDrainDelay)` inside `server.Shutdown`. Calling `Drain` directly requires a deadline. An expired deadline bounds the wait, but a handler that ignores cancellation may still be running. Do not treat a timeout as a successful join.
+
 | Symptom | Action |
 |---|---|
 | Database unavailable | Check the instance, network, database name, application privileges and pool utilization. Test as the application role. Restore access and wait for `/readyz` to return `200`. A database outage alone does not require restarting services. |

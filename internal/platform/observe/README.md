@@ -5,7 +5,7 @@
 1. For JSON logging alone, use [logging.Logger](../logging/logger.go). It works without the SDK or a collector. Pass the request context to RPCs and `InfoContext` or `ErrorContext`. An active span supplies `trace_id` and `span_id`.
 2. For traces and metrics, read the endpoint with `server.CollectorEndpoint`. Call `observe.Start` once before creating `otelhttp` and `otelgrpc` handlers. An empty endpoint keeps trace correlation and disables export.
 3. With export enabled and a single process-lifetime pool, call [pgmetrics.Record](../pgmetrics/pool.go) once after `pg.Open` or `pg.OpenVerified` succeeds. It uses `otelpgx.RecordStats` without tracing SQL. The meter provider retains the observer until shutdown. Do not register rotating pools.
-4. Drain requests, then close clients and the pool. Call the stop function returned by `observe.Start` once with a fresh context bounded by the remaining shutdown budget. Final export gets at most five seconds within that budget. Unsent data may be lost.
+4. Drain requests and close outgoing clients. Pass the stop function returned by `observe.Start` to `observe.FlushStep` before the database close step. Final export gets at most five seconds within the remaining shutdown budget. A timeout earlier in shutdown can still prevent export. Unsent data may be lost.
 
 Set `OTEL_EXPORTER_OTLP_ENDPOINT` to a trusted OTLP/HTTP base URL without credentials, query or fragment. Exporters append `/v1/traces` and `/v1/metrics` to the path. HTTPS is required outside local mode. Startup does not require a collector connection. Export failure alone does not affect readiness.
 

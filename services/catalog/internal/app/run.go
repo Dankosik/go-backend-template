@@ -34,7 +34,7 @@ func Run(ctx context.Context) (err error) {
 	}
 	var drain, closeDB server.Step
 	defer func() {
-		err = errors.Join(err, server.Shutdown(c.ShutdownTimeout, drain, closeDB, observe.FlushStep(flush)))
+		err = errors.Join(err, server.Shutdown(c.ShutdownTimeout, drain, observe.FlushStep(flush), closeDB))
 	}()
 	open := pg.OpenVerified
 	if c.Local {
@@ -69,7 +69,7 @@ func Run(ctx context.Context) (err error) {
 		rpc.Stop()
 		return err
 	}
-	drain = server.Step{Name: "requests", Run: listeners.Drain}
+	drain = listeners.DrainStep(c.ReadinessDrainDelay)
 	cancel()
 	return listeners.Serve(ctx)
 }
