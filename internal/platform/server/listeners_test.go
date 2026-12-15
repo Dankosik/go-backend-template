@@ -43,8 +43,29 @@ func TestDrainReservesCleanupTime(t *testing.T) {
 			health: blockedTransport{stopped: make(chan struct{})},
 		}
 		start := time.Now()
-		if err := Shutdown(10*time.Second, l.Drain); err == nil || time.Since(start) != 8*time.Second {
+		if err := Shutdown(10*time.Second, Step{"requests", l.Drain}); err == nil || time.Since(start) != 8*time.Second {
 			t.Fatalf("forced shutdown after %s, error %v", time.Since(start), err)
+		}
+	})
+}
+
+func TestShutdownIdentifiesBlockedStep(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		release := make(chan struct{})
+		defer close(release)
+		start := time.Now()
+		err := Shutdown(time.Second, Step{}, Step{"requests", func(context.Context) error {
+			time.Sleep(700 * time.Millisecond)
+			return nil
+		}}, Step{"telemetry", func(context.Context) error {
+			<-release
+			return nil
+		}})
+		if time.Since(start) != time.Second {
+			t.Fatal("shutdown budget reset between steps")
+		}
+		if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "telemetry") {
+			t.Fatalf("missing shutdown stage and deadline: %v", err)
 		}
 	})
 }
@@ -148,7 +169,7 @@ func TestReadinessAndGracefulDrain(t *testing.T) {
 		t.Fatal(err)
 	}
 	probe("/readyz", 503)
-	if err := Shutdown(2*time.Second, l.Drain); err != nil {
+	if err := Shutdown(2*time.Second, Step{"requests", l.Drain}); err != nil {
 		t.Fatal(err)
 	}
 	if got := <-response; got != 201 {
@@ -189,7 +210,7 @@ func TestListenerFailureForcesStuckRequest(t *testing.T) {
 	if err := <-result; err == nil {
 		t.Fatal("listener failure reported as a clean stop")
 	}
-	err = Shutdown(500*time.Millisecond, l.Drain)
+	err = Shutdown(500*time.Millisecond, Step{"requests", l.Drain})
 	if err == nil || err.Error() != "forced shutdown" {
 		t.Fatalf("expected forced drain, got %v", err)
 	}
@@ -247,7 +268,7 @@ func TestForcedShutdownInterruptsGRPC(t *testing.T) {
 	if err := <-result; err != nil {
 		t.Fatal(err)
 	}
-	err = Shutdown(500*time.Millisecond, l.Drain)
+	err = Shutdown(500*time.Millisecond, Step{"requests", l.Drain})
 	if err == nil || err.Error() != "forced shutdown" {
 		t.Fatalf("expected forced drain, got %v", err)
 	}

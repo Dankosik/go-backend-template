@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"log/slog"
@@ -13,15 +14,12 @@ import (
 	"time"
 )
 
-// Transport is implemented by *grpc.Server and the HTTP server below.
-// GracefulStop waits for handlers, Stop interrupts their connections.
 type Transport interface {
 	Serve(net.Listener) error
 	GracefulStop()
 	Stop()
 }
 
-// Listeners owns a public socket and a separate administrative HTTP server.
 type Listeners struct {
 	api, admin     net.Listener
 	health, public Transport
@@ -29,11 +27,9 @@ type Listeners struct {
 	serving        sync.WaitGroup
 }
 
-// Listen checks this service's schema before binding either socket. Call Serve
-// once on success, then Drain to join both serving goroutines.
 func Listen(startup context.Context, addr, adminAddr string, public Transport, check func(context.Context) error) (*Listeners, error) {
 	if err := check(startup); err != nil {
-		return nil, errors.New("database schema check failed")
+		return nil, errors.New("service readiness check failed")
 	}
 	var lc net.ListenConfig
 	api, err := lc.Listen(startup, "tcp", addr)
@@ -73,8 +69,6 @@ type httpTransport struct {
 	active    sync.WaitGroup
 }
 
-// NewHTTP sets finite header, body, response and idle budgets. net/http's raw
-// diagnostics can contain request data or panic values, so never forward them.
 func NewHTTP(handler http.Handler, timeout time.Duration) Transport {
 	s := &httpTransport{Server: &http.Server{
 		ReadHeaderTimeout: min(2*time.Second, timeout),
@@ -106,12 +100,12 @@ func (s *httpTransport) GracefulStop() {
 	s.interrupt = cancel
 	s.mu.Unlock()
 	_ = s.Shutdown(ctx)
-	// Close can unblock Shutdown while canceled handlers are still returning.
+
 	s.active.Wait()
 }
 
 func (s *httpTransport) Stop() {
-	// Closing sockets alone does not interrupt Shutdown's polling timer.
+
 	s.mu.Lock()
 	if s.interrupt != nil {
 		s.interrupt()
@@ -120,8 +114,6 @@ func (s *httpTransport) Stop() {
 	_ = s.Close()
 }
 
-// Serve stops waiting on cancellation or either listener failing. Request
-// contexts are independent so the signal does not interrupt accepted work.
 func (l *Listeners) Serve(ctx context.Context) error {
 	failed := make(chan error, 2)
 	l.serving.Go(func() {
@@ -142,9 +134,6 @@ func (l *Listeners) Serve(ctx context.Context) error {
 	}
 }
 
-// Drain closes admission and waits for active handlers. On a slow drain, force
-// closes transports while the remaining fifth of the budget is used to join
-// handlers and release dependencies. Must run inside Shutdown.
 func (l *Listeners) Drain(ctx context.Context) error {
 	end, _ := ctx.Deadline()
 	var wg sync.WaitGroup
@@ -158,6 +147,7 @@ func (l *Listeners) Drain(ctx context.Context) error {
 	case <-done:
 		return nil
 	case <-timer.C:
+		slog.Warn("forcing request shutdown")
 		l.health.Stop()
 		l.public.Stop()
 		<-done
@@ -165,21 +155,32 @@ func (l *Listeners) Drain(ctx context.Context) error {
 	}
 }
 
-// Shutdown bounds the entire process teardown, including calls such as
-// pgxpool.Close that wait for every lease and cannot take a context.
-// On deadline, main must exit immediately. Cleanup may still be running.
-func Shutdown(timeout time.Duration, cleanup func(context.Context) error) error {
+type Step struct {
+	Name string
+	Run  func(context.Context) error
+}
+
+func Shutdown(timeout time.Duration, steps ...Step) error {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	done := make(chan error, 1)
-	go func() { done <- cleanup(ctx) }()
-	select {
-	case err := <-done:
-		if err == nil {
-			return ctx.Err()
+	var result error
+	for _, step := range steps {
+		if step.Run == nil {
+			continue
 		}
-		return err
-	case <-ctx.Done():
-		return ctx.Err()
+		start := time.Now()
+		done := make(chan error, 1)
+		go func() { done <- step.Run(ctx) }()
+		select {
+		case err := <-done:
+			if err != nil {
+				result = errors.Join(result, err)
+			}
+		case <-ctx.Done():
+		}
+		if err := ctx.Err(); err != nil {
+			return errors.Join(result, fmt.Errorf("shutdown timeout during %s after %s: %w", step.Name, time.Since(start), err))
+		}
 	}
+	return result
 }

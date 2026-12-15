@@ -8,6 +8,7 @@ tool (
 )
 
 require (
+	github.com/exaring/otelpgx v0.14.0
 	github.com/jackc/pgx/v5 v5.13.0
 	go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc v0.73.0
 	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.73.0

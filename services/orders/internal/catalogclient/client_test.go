@@ -23,7 +23,7 @@ func (f rpcFunc) GetProduct(ctx context.Context, in *catalogv1.GetProductRequest
 }
 
 func product() *catalogv1.GetProductResponse {
-	return &catalogv1.GetProductResponse{ProductId: "P._-1", Title: "Чай", UnitPriceMinor: new(int64(1250)), Currency: "RUB"}
+	return &catalogv1.GetProductResponse{ProductId: "P._-1", Title: "Tea", UnitPriceMinor: new(int64(1250)), Currency: "RUB"}
 }
 
 func TestSnapshot(t *testing.T) {
@@ -41,7 +41,7 @@ func TestSnapshot(t *testing.T) {
 				return reply, nil
 			})
 			got, err := catalogclient.New(rpc, time.Second).GetProduct(t.Context(), "P._-1")
-			want := orders.ItemSnapshot{ProductID: "P._-1", Title: "Чай", UnitPriceMinor: tc.price, Currency: "RUB"}
+			want := orders.ItemSnapshot{ProductID: "P._-1", Title: "Tea", UnitPriceMinor: tc.price, Currency: "RUB"}
 			if err != nil || got != want {
 				t.Fatalf("snapshot = %+v, %v; want %+v", got, err, want)
 			}
@@ -51,7 +51,7 @@ func TestSnapshot(t *testing.T) {
 
 func TestDisplayTitle(t *testing.T) {
 	for _, tt := range []struct{ display, want string }{
-		{"", "Чай"}, {"Чай 100 г", "Чай 100 г"},
+		{"", "Tea"}, {"Tea 100 g", "Tea 100 g"},
 	} {
 		rpc := rpcFunc(func(context.Context, *catalogv1.GetProductRequest) (*catalogv1.GetProductResponse, error) {
 			r := product()

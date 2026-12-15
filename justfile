@@ -48,7 +48,7 @@ image name:
     @bash dev/service.sh image "$1"
 
 images:
-    @for dir in services/*; do name=${dir##*/}; if [[ -f "$dir/cmd/$name/main.go" ]]; then just image "$name"; fi; done
+    @bash dev/service.sh images
 
 demo:
     @bash dev/demo.sh
@@ -58,6 +58,7 @@ fmt:
     buf format -w
 
 check:
+    @bash dev/service.sh check
     @files=$(gofmt -l services internal/platform tests); if [[ -n "$files" ]]; then echo "$files"; exit 1; fi
     go mod tidy -diff
     go mod verify
@@ -74,11 +75,9 @@ contracts base="HEAD":
 integration:
     @bash dev/test-stack.sh integration
 
-# Uses the images built by 'just images'.
 smoke:
-    @bash dev/test-stack.sh smoke
+    @source dev/service.sh; CATALOG_IMAGE=$(image_tag catalog) ORDERS_IMAGE=$(image_tag orders) bash dev/test-stack.sh smoke
 
-# Test candidate images against images built from a supported Git revision.
 matrix base:
     @bash dev/matrix.sh "$1"
 
@@ -87,7 +86,7 @@ evidence:
 
 security:
     govulncheck ./...
-    @for dir in services/*; do name=${dir##*/}; if [[ -f "$dir/cmd/$name/main.go" ]]; then trivy image --scanners vuln --severity HIGH,CRITICAL --exit-code 1 --image-src docker "shop-$name:local"; fi; done
+    @bash dev/service.sh scan
 
 verify base="HEAD":
     just check
@@ -97,3 +96,12 @@ verify base="HEAD":
     just images
     just smoke
     just security
+
+pr base:
+    @base=$(git rev-parse --verify --end-of-options "$1^{commit}"); [[ $base == "$1" ]] || { echo "Provide the full PR base commit SHA." >&2; exit 2; }
+    shellcheck dev/*.sh
+    just doctor
+    just verify "$1"
+    just matrix "$1"
+    just evidence
+    @printf '%s\n' "$1" >bin/evidence/base-sha

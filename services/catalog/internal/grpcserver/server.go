@@ -1,11 +1,9 @@
-// Package grpcserver exposes published Catalog products through the v1 RPC.
 package grpcserver
 
 import (
 	"context"
 	"errors"
 	"log/slog"
-	"regexp"
 
 	catalogv1 "example.com/shop/internal/gen/go/shop/catalog/v1"
 	"example.com/shop/services/catalog/internal/catalog"
@@ -13,12 +11,10 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// Lookup reads a published product, treating hidden and absent products alike.
 type Lookup interface {
 	GetProduct(ctx context.Context, productID string) (catalog.Product, error)
 }
 
-// Server translates Catalog results into the v1 wire contract.
 type Server struct {
 	catalogv1.UnimplementedCatalogServiceServer
 	svc Lookup
@@ -26,37 +22,22 @@ type Server struct {
 
 var _ catalogv1.CatalogServiceServer = (*Server)(nil)
 
-// New adapts svc without taking ownership of its resources.
 func New(svc Lookup) *Server { return &Server{svc: svc} }
 
-var productIDPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
-
-// GetProduct includes the price even when the product is free.
 func (s *Server) GetProduct(ctx context.Context, req *catalogv1.GetProductRequest) (*catalogv1.GetProductResponse, error) {
 	id := req.GetProductId()
-	if !productIDPattern.MatchString(id) {
-		return nil, status.Error(codes.InvalidArgument, "invalid product ID")
+	if !catalog.ValidProductID(id) {
+		return nil, lookupError(ctx, catalog.ErrInvalidProductID)
 	}
-	if err := ctx.Err(); err != nil {
-		return nil, status.FromContextError(err).Err()
+	if err := requestError(ctx); err != nil {
+		return nil, err
 	}
 	p, err := s.svc.GetProduct(ctx, id)
-	if ctxErr := ctx.Err(); ctxErr != nil {
-		return nil, status.FromContextError(ctxErr).Err()
+	if ctxErr := requestError(ctx); ctxErr != nil {
+		return nil, ctxErr
 	}
 	if err != nil {
-		switch {
-		case errors.Is(err, context.Canceled):
-			return nil, status.Error(codes.Canceled, "lookup canceled")
-		case errors.Is(err, context.DeadlineExceeded):
-			return nil, status.Error(codes.DeadlineExceeded, "lookup deadline exceeded")
-		case errors.Is(err, catalog.ErrInvalidProductID):
-			return nil, status.Error(codes.InvalidArgument, "invalid product ID")
-		case errors.Is(err, catalog.ErrProductNotFound):
-			return nil, status.Error(codes.NotFound, "product not found")
-		default:
-			return nil, status.Error(codes.Unavailable, "catalog unavailable")
-		}
+		return nil, lookupError(ctx, err)
 	}
 	slog.InfoContext(ctx, "published product read")
 	result := &catalogv1.GetProductResponse{
@@ -67,4 +48,37 @@ func (s *Server) GetProduct(ctx context.Context, req *catalogv1.GetProductReques
 		result.DisplayTitle = &p.DisplayTitle
 	}
 	return result, nil
+}
+
+func lookupError(ctx context.Context, err error) error {
+	switch {
+	case errors.Is(err, context.Canceled):
+		slog.InfoContext(ctx, "request_canceled")
+		return status.Error(codes.Canceled, "lookup canceled")
+	case errors.Is(err, context.DeadlineExceeded):
+		slog.WarnContext(ctx, "deadline_exceeded")
+		return status.Error(codes.DeadlineExceeded, "lookup deadline exceeded")
+	case errors.Is(err, catalog.ErrInvalidProductID):
+		slog.InfoContext(ctx, "invalid_product_id")
+		return status.Error(codes.InvalidArgument, "invalid product ID")
+	case errors.Is(err, catalog.ErrProductNotFound):
+		slog.InfoContext(ctx, "product_not_found")
+		return status.Error(codes.NotFound, "product not found")
+	default:
+		slog.WarnContext(ctx, "catalog_unavailable")
+		return status.Error(codes.Unavailable, "catalog unavailable")
+	}
+}
+
+func requestError(ctx context.Context) error {
+	err := ctx.Err()
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		slog.WarnContext(ctx, "deadline_exceeded")
+	} else {
+		slog.InfoContext(ctx, "request_canceled")
+	}
+	return status.FromContextError(err).Err()
 }

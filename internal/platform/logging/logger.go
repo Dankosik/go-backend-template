@@ -1,5 +1,4 @@
-// Package observe configures the process logger and OpenTelemetry providers.
-package observe
+package logging
 
 import (
 	"context"
@@ -9,9 +8,6 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
-// Logger writes JSON records to w. Messages must be static event names; service
-// and version are deployment metadata. Only top-level numeric HTTP status and
-// duration fields are accepted from callers. IDs come from the active span.
 func Logger(w io.Writer, service, version string, level slog.Level) *slog.Logger {
 	h := slog.NewJSONHandler(w, &slog.HandlerOptions{Level: level}).WithAttrs([]slog.Attr{
 		slog.String("service", service), slog.String("version", version),

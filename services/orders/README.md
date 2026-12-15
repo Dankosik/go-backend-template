@@ -1,11 +1,17 @@
 # Orders
 
-При запуске и в `/readyz` сервис выполняет `EXPLAIN` без `ANALYZE` для чтения и записи. Отсутствие права INSERT или уникального ограничения снимает готовность без создания пробного заказа.
+Orders owns [POST /orders](../../api/http/orders.md) and immutable `public.drafts` rows in the orders database. The application role needs SELECT and INSERT. The `orders_migrator` role applies migrations. PostgreSQL enforces uniqueness per buyer and request key. Orders checks the original input on replay. After an uncertain outcome, retry with the same key and input.
 
-Владеет [POST /orders](../../api/http/orders.md) и неизменяемыми записями `public.drafts` в БД orders. Роли приложения достаточно SELECT и INSERT. Миграции выполняет `orders_migrator`. Повторы привязаны к покупателю, ключу и параметрам заказа. После неопределённого исхода используйте тот же ключ. Уникальность обеспечивает PostgreSQL.
+Follow the [root quickstart](../../README.md). A new draft needs Catalog. A confirmed replay needs only the Orders database. Run `go test ./services/orders/internal/orders` for business rules.
 
-Запустите [пример из корня](../../README.md). Свежему заказу нужен Catalog, повтору подтверждённого заказа достаточно доступной БД Orders. Для бизнес-тестов достаточно `go test ./services/orders/internal/orders`.
+The defaults are `HTTP_ADDR=127.0.0.1:8080`, `ADMIN_ADDR=127.0.0.1:8082` and `CATALOG_TARGET=127.0.0.1:9090`. Supply a host and port for Catalog. The request budget (`REQUEST_TIMEOUT=2s`) must exceed the RPC budget (`CATALOG_TIMEOUT=500ms`). The client reserves half the remaining request time, up to 100 ms, for persistence. See [shared settings](../catalog/README.md).
 
-У процесса `HTTP_ADDR=127.0.0.1:8080`, `ADMIN_ADDR=127.0.0.1:8082`, `CATALOG_TARGET=127.0.0.1:9090`. Для адреса клиента используйте хост и порт. Бюджет `REQUEST_TIMEOUT=2s` обязан превышать `CATALOG_TIMEOUT=500ms`. Для записи клиент резервирует половину оставшегося времени, максимум 100 мс. Прочие [параметры запуска](../catalog/README.md) общие. Сертификат клиента должен быть доверенным для Catalog.
+With mTLS, Orders verifies the Catalog server certificate against the host in `CATALOG_TARGET`. Local HTTP requests share one synthetic buyer, `demo-buyer`. Orders only starts under `APP_ENV=local`. In your product, authenticate the buyer and authorize every call, including replays.
 
-Демонстрационная идентичность `demo-buyer` доступна только при `APP_ENV=local`. Для своего продукта замените выбор покупателя и проверяйте права при каждом вызове, включая повторы. Отказ Catalog виден в `rpc.client.call.duration` и `http.server.request.duration`. Для отката верните прежний образ с совместимой схемой и конфигурацией. Сохранённые черновики не удаляйте.
+## Readiness and writes
+
+At startup and on `/readyz`, Orders checks `transaction_read_only` and runs `EXPLAIN` without `ANALYZE` for reads and inserts on one connection. A read-only session, a missing INSERT grant or removal of the unique constraint causes readiness to fail. The probe creates no draft.
+
+Planning can succeed with a deferrable unique constraint that `INSERT ... ON CONFLICT` cannot use at execution time. In `just integration`, [TestDraftConflictArbiter](internal/postgres/readiness_test.go) checks the migrated `UNIQUE (buyer_id, request_key) NOT DEFERRABLE` constraint and index state. Replay tests exercise real inserts.
+
+Check `rpc.client.call.duration` and `http.server.request.duration` for Catalog failures. To [roll back](../../docs/release.md), restore the previous image with compatible configuration and schema. Preserve existing drafts.

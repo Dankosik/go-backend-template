@@ -11,7 +11,6 @@ import (
 	"example.com/shop/services/orders/internal/orders"
 )
 
-// A nil callback is an unexpected call (for example, any write on refusal).
 type ports struct {
 	find   func(context.Context, orders.RequestKey) (orders.StoredDraft, bool, error)
 	lookup func(context.Context, string) (orders.ItemSnapshot, error)
@@ -42,7 +41,7 @@ func TestCreateAndReplay(t *testing.T) {
 	for _, outcome := range []string{"confirmed", "confirmation_lost"} {
 		t.Run(outcome, func(t *testing.T) {
 			key, in, item := request()
-			token := strings.Repeat("aZ9._-", 21) + "A0" // Exactly 128 bytes.
+			token := strings.Repeat("aZ9._-", 21) + "A0"
 			key.BuyerID, key.Key = token, strings.ToLower(token)
 			in.ProductID = strings.ToUpper(token)
 			item.ProductID = in.ProductID
@@ -123,7 +122,7 @@ func TestRetryAfterUnknownAbortedCommit(t *testing.T) {
 func TestCreateUsesConfirmedRecord(t *testing.T) {
 	for _, source := range []string{"find", "insert_winner"} {
 		differences := []string{"equal", "product", "price"}
-		// A non-RUB request can conflict on a hit but cannot reach insertion.
+
 		if source == "find" {
 			differences = append(differences, "currency")
 		}
@@ -173,7 +172,7 @@ func TestCreateValidatesBeforeIO(t *testing.T) {
 			t.Fatalf("Create(%+v, %+v) error = %v, want invalid request", k, i, err)
 		}
 	}
-	for _, bad := range []string{"", "two words", "é", "a/b", strings.Repeat("a", 129)} {
+	for _, bad := range []string{"", "two words", "é", "a/b", "p\n", "p\xff", strings.Repeat("a", 129)} {
 		t.Run(fmt.Sprintf("token_%q", bad), func(t *testing.T) {
 			k := key
 			k.BuyerID = bad
@@ -186,7 +185,7 @@ func TestCreateValidatesBeforeIO(t *testing.T) {
 			check(t, key, i)
 		})
 	}
-	for _, bad := range []string{"", "RU", "RUBB", "Rub", "R1B"} {
+	for _, bad := range []string{"", "RU", "RUBB", "Rub", "R1B", "RU\xff"} {
 		t.Run("currency_"+bad, func(t *testing.T) { i := in; i.Currency = bad; check(t, key, i) })
 	}
 	t.Run("negative_price", func(t *testing.T) { i := in; i.ExpectedPriceMinor = -1; check(t, key, i) })
@@ -218,7 +217,7 @@ func TestCreateFailedLookupIsNeitherHitNorMiss(t *testing.T) {
 	for _, hint := range []string{"miss", "hit"} {
 		t.Run(hint, func(t *testing.T) {
 			p := ports{find: func(context.Context, orders.RequestKey) (orders.StoredDraft, bool, error) {
-				// Neither the record nor the found flag confirms anything on error.
+
 				return orders.StoredDraft{Input: in, Draft: orders.Draft{ID: "unconfirmed", Status: "draft", Item: item}}, hint == "hit", context.DeadlineExceeded
 			}}
 			_, err := orders.New(p, p).Create(t.Context(), key, in)

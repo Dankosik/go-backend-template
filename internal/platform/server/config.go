@@ -1,5 +1,3 @@
-// Package server owns the process settings, health checks and shutdown
-// policy shared by the Catalog and Orders listeners.
 package server
 
 import (
@@ -16,21 +14,14 @@ import (
 	"time"
 )
 
-// Settings covers only values used by both processes. Deployment metadata
-// (including Version) is trusted. Never log the entire struct.
 type Settings struct {
 	Local                           bool
 	Version                         string
 	Level                           slog.Level
 	AdminAddr                       string
 	StartupTimeout, ShutdownTimeout time.Duration
-	DatabaseURL                     string
-	MaxConns                        int32
-	Collector                       string
 }
 
-// Load reads process-wide settings. Service-specific addresses, credentials
-// and request budgets belong in each app package.
 func Load(defaultAdmin string) (Settings, error) {
 	var s Settings
 	s.Version = cmp.Or(os.Getenv("SERVICE_VERSION"), "dev")
@@ -41,15 +32,6 @@ func Load(defaultAdmin string) (Settings, error) {
 	default:
 		return s, errors.New("APP_ENV must be local or production")
 	}
-	s.DatabaseURL = os.Getenv("DATABASE_URL")
-	if strings.TrimSpace(s.DatabaseURL) == "" {
-		return s, errors.New("DATABASE_URL is required")
-	}
-	n, err := strconv.ParseInt(cmp.Or(os.Getenv("DB_MAX_CONNS"), "10"), 10, 32)
-	if err != nil || n < 1 || n > 1024 {
-		return s, errors.New("DB_MAX_CONNS must be between 1 and 1024")
-	}
-	s.MaxConns = int32(n)
 	switch strings.ToLower(os.Getenv("LOG_LEVEL")) {
 	case "debug":
 		s.Level = slog.LevelDebug
@@ -62,10 +44,7 @@ func Load(defaultAdmin string) (Settings, error) {
 	default:
 		return s, errors.New("invalid LOG_LEVEL")
 	}
-	s.Collector = os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT")
-	if !s.Local && s.Collector != "" && !strings.HasPrefix(s.Collector, "https://") {
-		return s, errors.New("production OTLP requires HTTPS")
-	}
+	var err error
 	if s.AdminAddr, err = Address("ADMIN_ADDR", defaultAdmin); err != nil {
 		return s, err
 	}
@@ -76,7 +55,14 @@ func Load(defaultAdmin string) (Settings, error) {
 	return s, err
 }
 
-// Timeout reads a positive duration up to five minutes.
+func CollectorEndpoint(local bool) (string, error) {
+	endpoint := os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT")
+	if !local && endpoint != "" && !strings.HasPrefix(endpoint, "https://") {
+		return "", errors.New("production OTLP requires HTTPS")
+	}
+	return endpoint, nil
+}
+
 func Timeout(name string, fallback time.Duration) (time.Duration, error) {
 	raw := os.Getenv(name)
 	if raw == "" {
@@ -89,7 +75,6 @@ func Timeout(name string, fallback time.Duration) (time.Duration, error) {
 	return d, nil
 }
 
-// Address reads a TCP host and numeric port. An empty host is a wildcard bind.
 func Address(name, fallback string) (string, error) {
 	addr := cmp.Or(os.Getenv(name), fallback)
 	host, port, err := net.SplitHostPort(addr)
@@ -100,9 +85,6 @@ func Address(name, fallback string) (string, error) {
 	return addr, nil
 }
 
-// TLS loads the process identity and dedicated trust roots. Only an explicit
-// local profile may omit all three files. Callers must set the peer name
-// (client) or require and verify a peer certificate (server).
 func TLS(local bool) (*tls.Config, error) {
 	ca, cert, key := os.Getenv("TLS_CA_FILE"), os.Getenv("TLS_CERT_FILE"), os.Getenv("TLS_KEY_FILE")
 	if ca == "" && cert == "" && key == "" && local {

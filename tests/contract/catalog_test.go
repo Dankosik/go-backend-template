@@ -50,8 +50,8 @@ func TestCatalog(t *testing.T) {
 		id, title string
 		price     int64
 	}{
-		{"p1", "Чай", 1250},
-		{"free", "Бесплатно", 0},
+		{"p1", "Tea", 1250},
+		{"free", "Free", 0},
 	} {
 		t.Run(tc.id, func(t *testing.T) {
 			got, err := lookup(t, client, tc.id)
@@ -73,22 +73,31 @@ func TestCatalog(t *testing.T) {
 	if _, err := lookup(t, client, ""); status.Code(err) != codes.InvalidArgument {
 		t.Errorf("empty product ID: got %v, want InvalidArgument", err)
 	}
-	if roots != nil {
-		t.Run("untrusted_client", func(t *testing.T) {
-			untrusted := selfSignedClient(t)
+	if roots == nil {
+		return
+	}
+	for _, tc := range []struct {
+		name string
+		cert tls.Certificate
+	}{
+		{"missing_client_certificate", tls.Certificate{}},
+		{"untrusted_client", selfSignedClient(t)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			var requested atomic.Bool
 			bad := catalogClient(t, target, credentials.NewTLS(&tls.Config{
 				RootCAs: roots,
-				// Explicitly offer the leaf even when its issuer isn't in the server's CA list.
+
 				GetClientCertificate: func(*tls.CertificateRequestInfo) (*tls.Certificate, error) {
 					requested.Store(true)
-					return &untrusted, nil
+					return &tc.cert, nil
 				},
 			}))
 			if _, err := lookup(t, bad, "p1"); !requested.Load() || status.Code(err) != codes.Unavailable {
-				t.Fatalf("want transport refusal for untrusted client, certificate requested=%t, RPC error=%v", requested.Load(), err)
+				t.Fatalf("want transport refusal, certificate requested=%t, RPC error=%v", requested.Load(), err)
 			}
-			if _, err := lookup(t, client, "p1"); err != nil {
+
+			if _, err := lookup(t, catalogClient(t, target, creds), "p1"); err != nil {
 				t.Fatalf("trusted client failed after refusal: %v", err)
 			}
 		})

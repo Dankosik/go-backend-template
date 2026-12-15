@@ -5,7 +5,6 @@ package shop.catalog.v1;
 option go_package = "example.com/shop/internal/gen/go/shop/catalog/v1;catalogv1";
 
 service CatalogService {
-  // Hidden and absent products both return NOT_FOUND.
   rpc GetProduct(GetProductRequest) returns (GetProductResponse);
 }
 
@@ -16,9 +15,7 @@ message GetProductRequest {
 message GetProductResponse {
   string product_id = 1;
   string title = 2;
-  // Required in successful replies, in kopecks. Zero is a valid price.
   optional int64 unit_price_minor = 3;
   string currency = 4;
-  // Prefer this for display when nonempty. Keep title for existing readers.
   optional string display_title = 5;
 }

@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -27,17 +28,16 @@ func TestShutdownWithHeldConnection(t *testing.T) {
 	}
 	defer conn.Release()
 
-	// pgx will not complete Close until this test returns the checked-out lease.
 	started := make(chan struct{})
 	closed := make(chan struct{})
 	result := make(chan error, 1)
 	go func() {
-		result <- server.Shutdown(100*time.Millisecond, func(context.Context) error {
+		result <- server.Shutdown(100*time.Millisecond, server.Step{Name: "database", Run: func(context.Context) error {
 			close(started)
 			pool.Close()
 			close(closed)
 			return nil
-		})
+		}})
 	}()
 	select {
 	case <-started:
@@ -46,7 +46,7 @@ func TestShutdownWithHeldConnection(t *testing.T) {
 	}
 	select {
 	case err := <-result:
-		if !errors.Is(err, context.DeadlineExceeded) {
+		if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "database") {
 			t.Fatalf("held lease: got %v, want deadline", err)
 		}
 	case <-ctx.Done():

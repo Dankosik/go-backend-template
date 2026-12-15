@@ -2,8 +2,6 @@ package orders
 
 import "errors"
 
-// Match these categories with errors.Is. Adapters choose safe public messages;
-// error text itself is not a response body.
 var (
 	ErrInvalidRequest      = errors.New("invalid_request")
 	ErrIdempotencyConflict = errors.New("idempotency_conflict")

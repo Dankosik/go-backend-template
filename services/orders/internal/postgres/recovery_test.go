@@ -12,12 +12,11 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgproto3"
 
+	"example.com/shop/internal/platform/pgtest"
 	"example.com/shop/services/orders/internal/orders"
 	"example.com/shop/services/orders/internal/postgres"
 )
 
-// The database really commits. Only the transport failure is injected: throw
-// away the response bytes before pgx's protocol decoder can acknowledge COMMIT.
 type lostCommitReply struct{ armed atomic.Bool }
 
 func (f *lostCommitReply) TraceQueryStart(ctx context.Context, _ *pgx.Conn, q pgx.TraceQueryStartData) context.Context {
@@ -43,9 +42,9 @@ func (r replyReader) Read(b []byte) (int, error) {
 }
 
 func TestLostCommitReplyRecoveredByKey(t *testing.T) {
-	ctx := testContext(t)
-	config := dbConfig(t, "ORDERS_DATABASE_URL")
-	normal := postgres.New(openPool(t, ctx, config))
+	ctx := pgtest.Context(t)
+	config := pgtest.Config(t, "ORDERS_DATABASE_URL")
+	normal := postgres.New(pgtest.OpenPool(t, ctx, config))
 	faultyConfig := config.Copy()
 	faultyConfig.MaxConns = 1
 	faultyConfig.MinConns = 0
@@ -54,7 +53,7 @@ func TestLostCommitReplyRecoveredByKey(t *testing.T) {
 	faultyConfig.ConnConfig.BuildFrontend = func(r io.Reader, w io.Writer) *pgproto3.Frontend {
 		return pgproto3.NewFrontend(replyReader{r, fault}, w)
 	}
-	faulty := postgres.New(openPool(t, ctx, faultyConfig))
+	faulty := postgres.New(pgtest.OpenPool(t, ctx, faultyConfig))
 	key, input, item := fixture()
 	got, err := faulty.InsertOrLoad(ctx, key, input, item)
 	if !errors.Is(err, orders.ErrOutcomeUnknown) || got != (orders.StoredDraft{}) {

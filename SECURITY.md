@@ -1,12 +1,14 @@
-# Политика безопасности
+# Security policy
 
-Сообщите о предполагаемой уязвимости сопровождающим того репозитория, где обнаружена проблема. На GitHub используйте **Security → Report a vulnerability**, если функция включена. Иначе запросите у владельца закрытый канал связи. В публичном запросе контакта не описывайте уязвимость. До выпуска своей копии назначьте ответственного за обращения и проверьте, что он получает сообщения по выбранному каналу.
+Report suspected vulnerabilities through [private vulnerability reporting](https://github.com/Dankosik/go-backend-template/security/advisories/new). For a downstream project, contact its maintainer privately. Do not include sensitive details in a public issue.
 
-Укажите компонент, SHA коммита или digest образа, ожидаемое ограничение доступа и наблюдаемые последствия. Приложите минимальный пример на синтетических данных. Не отправляйте учётные данные, записи клиентов, строки подключения и журналы без очистки. Сопровождающим следует подтвердить получение в закрытом канале, определить затронутые версии и копии, согласовать исправление и безопасный срок уведомления. В уведомлении укажите исправленные ревизии и способ проверки.
+Include the affected component, commit or image digest, expected boundary, observed impact and a minimal example using synthetic data. Remove all credentials, user records, connection strings and unredacted logs. Maintainers should acknowledge privately, assess affected releases and forks, coordinate a fix and publish verification guidance when safe.
 
-## До открытия реального трафика
+## Before handling real traffic
 
-- **Покупатели.** Orders выбирает одного демонстрационного покупателя на стороне сервера и требует `APP_ENV=local`. Ограничьтесь loopback и синтетическими данными. Для внешнего API сначала реализуйте аутентификацию и проверку прав как на создание черновика, так и на выдачу сохранённого результата при повторе.
-- **Сервисы и БД.** Ограничьте доступ к административным портам и PostgreSQL. Проверяйте сертификаты сервисов, имя TLS-сервера и доверенные корни. Настройте выдачу и ротацию учётных данных вне репозитория. Приложению выдавайте только права на рабочие запросы к собственной БД. Для DDL используйте отдельную роль мигратора.
-- **Эксплуатация.** Владелец продукта отвечает за приём внешнего трафика, сетевые ограничения, хранение секретов, доверие к реестру образов, сроки хранения данных, резервное копирование и проверку восстановления, целевые показатели надёжности и реагирование на инциденты.
-- **Уязвимости.** Разберите результаты проверок Go и образов. Для каждого исключения укажите ответственного, затронутый артефакт, обоснование, меры защиты и дату окончания или пересмотра. Исключения не должны распространяться на будущие находки без отдельной оценки.
+- **Authenticate and authorize every operation.** Replace the fixed buyer at the [Orders composition root](services/orders/internal/app/run.go). Check the principal's right to act before calling `orders.Create`, including replays. Map verified issuer, organization and subject to a stable internal buyer. Reject untrusted buyer identifiers. If authorization is unavailable, fail closed. mTLS between services does not establish a buyer's identity.
+- **Test isolation.** Submit one key for two buyers, revoke one buyer's access between attempts and simulate an unavailable identity provider. Verify the denied caller never receives a stored snapshot. Test recovery with the actual provider before opening the route.
+- **Keep credentials outside the repository.** Replace the synthetic credentials in the local stack. Restrict admin listeners and database access. Verify server names and certificate chains, authorize callers and rotate secrets. Use separate application and migration roles.
+- **Control diagnostics.** Use fixed event names and public build metadata. Never format request bodies, tokens, DSNs or provider errors into log messages. Review [telemetry boundaries](internal/platform/observe/README.md).
+- **Own deployment policy.** Decide ingress, network isolation, registry trust, retention, backup and restore tests, service objectives and incident response. Review Go and image scan findings. Each security exception needs an owner, affected artifact, mitigation, rationale and expiry.
+- **Set a private reporting channel for your fork.** Update this file and check that reports reach the responsible team.

@@ -1,48 +1,60 @@
-# Выпуск и откат одного сервиса
+# Release and roll back one service
 
-Тег шаблона указывает исходное дерево, которое скопировала команда. `shop.catalog.v1` обозначает сетевой контракт. У каждой БД своя ревизия Goose. Образ для выкладки определяют по digest в реестре, платформе и SHA исходного коммита. Эти четыре версии меняются независимо. Изменение общего пакета требует проверки обоих сервисов. Каждый владелец выбирает срок своей выкладки.
+Track four versions independently. The template tag identifies the starting tree, `shop.catalog.v1` identifies the wire contract, each database has a Goose revision, and each deployed image has a registry digest, platform and source commit. A shared package change needs tests for both services. Each owner chooses a rollout date.
 
-## Проверки и артефакты
+## Checks and artifacts
 
-CI запускается для PR, при push в `main` и вручную. Задача использует Ubuntu 24.04, закреплённые версии инструментов, Go 1.27.5, `GOWORK=off` и `GOTOOLCHAIN=local`. Внешние Actions закреплены по SHA. Для содержимого репозитория разрешено только чтение. Кеш модулей и сборки Go для проверок отделяйте от доверенного кеша выпуска. Задачам PR не нужны учётные данные публикации. Цели сборки определяются по пути `services/<name>/cmd/<name>/main.go`.
+[CI](../.github/workflows/ci.yml) runs on Ubuntu 24.04 with Go 1.27.5, `GOWORK=off` and `GOTOOLCHAIN=local`. Actions are pinned by SHA. Repository contents are read-only. Keep test caches separate from trusted release caches. PR jobs need no publishing credentials.
 
-| Команда | Что проверить |
+For a PR, GitHub checks the proposed merge commit against the PR base. To repeat the job, use a clean checkout of that merge commit with history and run **`just pr <full-base-commit-SHA>`**. The recipe rejects abbreviated hashes, tags and branch names. Check the base SHA against the PR event. The recipe runs the following steps in order.
+
+| Command | Coverage |
 |---|---|
-| `shellcheck dev/*.sh`, `just doctor` | Корректность shell-скриптов, версии инструментов и доступность Docker, Compose и Buildx. |
-| `just verify <base>` | `just check`, `just contracts <base>`, тесты с `-race`, `just integration`, `just images`, `just smoke` и `just security`. Последняя команда запускает `govulncheck` и Trivy для собранных образов. Находки уровня `HIGH` или `CRITICAL` в образе прерывают проверку. Тесты с живыми зависимостями запускаются с `-count=1`. |
-| `just matrix <base>` | В PR сравниваются образы текущей версии с образами, собранными из базового коммита с его собственным сгенерированным кодом. Вне CI сначала выполните `just images`. Стенд проверяет все четыре сочетания старого и нового Orders и Catalog на одной обновлённой БД каждого сервиса. Между сменами образов данные сохраняются. |
-| `just evidence` | В чистом дереве после сборки и проверок собирает материалы в `bin/evidence/`. CI сохраняет их как артефакт проверки на семь дней. |
+| `shellcheck dev/*.sh`, `just doctor` | Check shell scripts, tool versions and Docker, Compose and Buildx availability. |
+| `just verify <base>` | Run `check`, `contracts <base>`, race tests, `integration`, `images`, `smoke` and `security`. The last step runs govulncheck on Go code and Trivy on the images. HIGH or CRITICAL image findings fail the job. Tests with live dependencies use `-count=1`. |
+| `just matrix <base>` | Build baseline images from that commit with its own generated code. Exercise all four Catalog and Orders pairings, including rollback, against the same upgraded databases. For a standalone run, build candidate images first with `just images`. |
+| `just evidence` | Collect records in `bin/evidence/` from a clean tree. CI retains the artifact for seven days. |
 
-Укажите SHA базы PR явно. Значение `HEAD` по умолчанию в `contracts` и `verify` годится для проверки генерации на текущей ревизии. Для оценки совместимости с поддерживаемой версией проверьте также её ревизию. `just contracts <base>` проверяет формат и lint схем, совместимость Buf и сгенерированные файлы, включая неотслеживаемые изменения.
+On a push to `main`, CI compares schemas with the pre-push commit. An initial push with an all-zero previous SHA and a manual run use the checked-out revision. These runs skip `matrix`. Locally, `contracts` and `verify` default to `HEAD`. Pass the supported revision explicitly for compatibility checks.
 
-Для `p1` старый Catalog передаёт `title` со значением «Чай». Новый Catalog сохраняет это поле и передаёт `display_title` со значением «Чай 100 г» после `just seed`. Старый Orders читает `title`. Новый Orders использует непустое `display_title`, а при его отсутствии или пустом значении читает `title`. Поэтому только новая пара сохраняет для **нового** черновика «Чай 100 г». Существующий черновик при повторе возвращает сохранённое название при любой паре. Для проверки перехода именно с версии без `display_title` запустите `CHECK_TITLE_UPGRADE=1 just matrix <base>`.
+`just check` validates [build targets](add-service.md), formatting and dependencies. It runs `go vet`, golangci-lint with the `integration,smoke` build tags, and regular tests. The [linter configuration](../.golangci.yml) enables depguard, bodyclose, errorlint and nilness.
 
-`shop-orders:local` и `shop-catalog:local` — локальные теги. Для закрытой проверки `just evidence` записывает SHA, версию Go, локальный ID и платформу каждого образа, перечень компонентов в формате CycloneDX (SBOM), tar-архив миграций каждого сервиса из того же коммита и его SHA-256. Сохраните также протоколы сборки, сканирования и запуска. Локальный ID не подтверждает происхождение образа и не заменяет digest манифеста в реестре. Процесс CI ничего не публикует и не развёртывает.
+`just contracts <base>` checks Buf formatting, lint and breaking changes. It regenerates into a temporary directory, compares against `internal/gen/go` and rejects uncommitted changes there, including untracked files.
 
-Перед выкладкой продукту понадобится доверенная сборка выбранной цели для Linux amd64, собственный закрытый реестр, проверка происхождения и сверка digest проверенного образа. Зафиксируйте диапазон ревизий в отдельном артефакте миграций. Учётные данные мигратора доступны только задаче миграции. Сервис не применяет миграции при старте.
+### Upgrading from v1.0.0 to v1.1
 
-## Репетиция выпуска Orders
+Run `just images` and `just matrix v1.0.0` with **`CHECK_TITLE_UPGRADE` unset**. Both services already supported `display_title` in v1.0.0. Orders uses a nonempty `display_title` or falls back to `title`. Replays preserve the original snapshot across upgrades and rollback.
 
-Используйте изолированный стенд, постоянные на время репетиции БД и синтетические запросы. Демонстрационный Orders можно запускать только в локальном режиме. Не открывайте его для внешнего трафика.
+Use `CHECK_TITLE_UPGRADE=1 just matrix <base>` only for historical binaries where neither service supported the field. For a fresh draft of `p1`, that check expects `Tea` with either historical binary and `Tea 100 g` with both new binaries.
 
-1. Запишите исходные digest образов, версии конфигурации и обе ревизии Goose. Создайте черновик и сохраните его ID и снимок в закрытых материалах проверки.
-2. Проверьте новый Orders с работающим Catalog. Если выпуску нужны дополнительные столбцы или таблицы, примените совместимую миграцию один раз отдельной задачей от роли мигратора Orders. Ограничьте ожидание блокировки. Убедитесь, что старый и новый Orders читают и пишут данные по расширенной схеме. Разрушительные изменения отложите до окончания срока отката.
-3. Обновите только Orders. Сверьте фактически запущенный digest и `/readyz`. Повторите старый запрос и проверьте исходные ID, снимок и единственную запись. Создайте новый черновик и повторите запрос для него. Сравните с исходными показателями задержку, частоту ошибок и ожидание соединений пула.
-4. При регрессии прекратите выкладку и верните прежний digest Orders с совместимой конфигурацией. Оставьте Catalog и расширенную схему без изменений. Проверьте повторы обоих черновиков. Не запускайте `goose down` автоматически при откате образа. Если старый бинарник не сможет работать с новыми данными, до выкладки согласуйте исправление в следующей версии или отдельно отрепетируйте восстановление.
+### Verifying the evidence
 
-Пример записи о репетиции ниже условный. `O1`, `O2` и `C1` нужно заменить полными digest. В этом примере следующая миграция Orders гипотетическая. В текущем дереве у Orders ревизия `1`, у Catalog — `2`. Если миграция не нужна, так и запишите и сохраните текущую ревизию.
+`just evidence` checks each local image's `org.opencontainers.image.revision` label against the clean checkout's SHA. Rebuild images after changing commits or building from a dirty tree. Keep `source-sha`, `source-tree`, the Go version, image IDs and platforms, CycloneDX SBOMs and any migration archives and SHA-256 checksums. Archives come from that commit only for services with migrations.
 
-| Этап | Orders / конфигурация | Catalog | Ревизии Orders / Catalog | Что сохранить |
+`just pr` adds `base-sha`. CI adds the PR branch's `head-sha` and `run-attempt`. Match these to the event and run attempt. The `source-sha` identifies the tested merge commit. Save build, scan and test logs too. Local labels and image IDs cannot authenticate build provenance. CI neither publishes nor deploys images.
+
+For deployment, build the selected target in a trusted environment for Linux amd64, verify provenance and match the tested digest in your private registry. Record the revision range in a separate migration artifact. Only the migration job receives migration credentials. Services do not migrate at startup.
+
+## Rehearse an Orders release
+
+Use an isolated stack, synthetic requests and databases that persist throughout the rehearsal. Keep demo Orders local and closed to external traffic.
+
+1. Record both image digests, configuration versions and Goose revisions. Create a draft and keep its ID and snapshot in restricted test records.
+2. Test the candidate Orders with Catalog running. If new columns or tables are necessary, apply a compatible migration once as the Orders migrator with bounded lock waits. Check that both binaries can read and write the expanded schema. Defer destructive changes until the rollback window closes.
+3. Deploy only Orders. Verify the running digest and `/readyz`. Replay the original request and confirm the same ID, snapshot and single database row. Create and replay another draft. Compare latency, error rates and pool waits with the baseline.
+4. On regression, stop the rollout and restore the previous Orders digest and compatible configuration. Leave Catalog and the expanded schema in place. Replay both drafts. Never run `goose down` automatically on image rollback. If the old binary cannot use new data, agree on a forward fix or rehearse recovery before deployment.
+
+The example below assumes a hypothetical Orders migration. The current revisions are Orders 1 and Catalog 2. Keep the existing revision if no migration is needed. Replace O1, O2 and C1 with full digests and record the operator, timestamp, SHA and outcome at each step.
+
+| Stage | Orders / config | Catalog | Orders / Catalog revisions | Evidence |
 |---|---|---|---|---|
-| Исходное состояние | O1 / cfg7 | C1 | 1 / 2 | ID и снимок исходного черновика |
-| Задача миграции | O1 / cfg7 | C1 | 2 / 2 | Контрольная сумма архива, результат чтения и записи старым бинарником |
-| Выпуск Orders | O2 / cfg8 | C1 | 2 / 2 | Фактический digest, исходный повтор, новый черновик, число записей |
-| Откат образа | O1 / cfg7 | C1 | 2 / 2 | ID и снимки обоих черновиков после отката |
+| Baseline | O1 / cfg7 | C1 | 1 / 2 | Original draft ID and snapshot |
+| Migration | O1 / cfg7 | C1 | 2 / 2 | Archive checksum, reads and writes by old binary |
+| Orders release | O2 / cfg8 | C1 | 2 / 2 | Running digest, original replay, new draft, row count |
+| Rollback | O1 / cfg7 | C1 | 2 / 2 | Both IDs and snapshots after rollback |
 
-Для каждого этапа запишите исполнителя, время, SHA и результат проверки.
+## Before tagging the template
 
-## Перед выпуском шаблона
+On one source SHA, collect results from a clean README run, import restrictions, schema generation and compatibility, [Orders scenarios](../api/http/orders.md), database isolation and migrations. Include failure and recovery tests, mTLS, shutdown, telemetry, all image pairs, an independent Orders rollback and the [Profiles exercise](adopt.md). Identify simulated faults, skipped or failed checks, missing evidence and vulnerability decisions.
 
-На одном SHA соберите результаты запуска по README из чистой копии, проверки запретов импортов, генерации и совместимости схем, [сценариев Orders](../api/http/orders.md), изоляции БД и миграций. Приложите результаты проверок отказов, восстановления, mTLS, остановки, телеметрии, четырёх сочетаний образов, отдельного отката Orders и [адаптации на Profiles](adopt.md). Отдельно укажите границы имитации сбоев, непройденные проверки, отсутствующие свидетельства и решения по уязвимостям.
-
-Перед созданием тега проверьте владельцев кода, сохраните [лицензию MIT](../LICENSE), обновите [журнал изменений](../CHANGELOG.md) и проверьте [условия допуска к реальному трафику](../SECURITY.md). Выпуск шаблона и выкладка сервисов в рабочую среду выполняются отдельно.
+Verify owners, retain the [MIT license](../LICENSE), update the [changelog](../CHANGELOG.md) and review [real-traffic requirements](../SECURITY.md). Template releases and service deployments are separate operations.

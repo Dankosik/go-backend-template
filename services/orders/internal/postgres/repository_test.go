@@ -8,7 +8,11 @@ import (
 	"errors"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/jackc/pgx/v5"
+
+	"example.com/shop/internal/platform/pgtest"
 	"example.com/shop/services/orders/internal/orders"
 	"example.com/shop/services/orders/internal/postgres"
 )
@@ -20,8 +24,8 @@ func fixture() (orders.RequestKey, orders.CreateInput, orders.ItemSnapshot) {
 }
 
 func TestConcurrentDuplicateAndReplay(t *testing.T) {
-	ctx := testContext(t)
-	pool := openPool(t, ctx, dbConfig(t, "ORDERS_DATABASE_URL"))
+	ctx := pgtest.Context(t)
+	pool := pgtest.OpenPool(t, ctx, pgtest.Config(t, "ORDERS_DATABASE_URL"))
 	r := postgres.New(pool)
 	key, input, item := fixture()
 	if _, found, err := r.Find(ctx, key); found || err != nil {
@@ -55,7 +59,6 @@ func TestConcurrentDuplicateAndReplay(t *testing.T) {
 		t.Fatalf("duplicate submissions left %d records, error %T", count, err)
 	}
 
-	// A different proposal cannot change even the title of the winner.
 	input.ProductID, item.ProductID, item.Title = "free", "free", "New title"
 	input.ExpectedPriceMinor, item.UnitPriceMinor = 0, 0
 	got, err := r.InsertOrLoad(ctx, key, input, item)
@@ -74,11 +77,108 @@ func TestConcurrentDuplicateAndReplay(t *testing.T) {
 	}
 }
 
-func TestFailureBeforeCommit(t *testing.T) {
-	ctx := testContext(t)
-	cfg := dbConfig(t, "ORDERS_DATABASE_URL")
+func TestBlockedDuplicate(t *testing.T) {
+	t.Run("winner commits", func(t *testing.T) { checkBlockedDuplicate(t, false) })
+	t.Run("waiter canceled", func(t *testing.T) { checkBlockedDuplicate(t, true) })
+}
+
+func checkBlockedDuplicate(t *testing.T, cancelWaiter bool) {
+	ctx := pgtest.Context(t)
+	cfg := pgtest.Config(t, "ORDERS_DATABASE_URL")
 	cfg.MaxConns = 1
-	pool := openPool(t, ctx, cfg)
+	pool := pgtest.OpenPool(t, ctx, cfg)
+	r := postgres.New(pool)
+	var pid int32
+	if err := pool.QueryRow(ctx, "SELECT pg_backend_pid()").Scan(&pid); err != nil {
+		t.Fatal("cannot identify waiting session")
+	}
+
+	holder, err := pgtest.OpenPool(t, ctx, cfg.Copy()).Begin(ctx)
+	if err != nil {
+		t.Fatal("cannot start competing transaction")
+	}
+	defer func() { _ = holder.Rollback(ctx) }()
+	key, input, item := fixture()
+	var id string
+	err = holder.QueryRow(ctx, `INSERT INTO public.drafts
+		(buyer_id, request_key, product_id, title, unit_price_minor, currency)
+		VALUES ($1, $2, $3, $4, $5, $6) RETURNING id::text`,
+		key.BuyerID, key.Key, item.ProductID, item.Title, item.UnitPriceMinor, item.Currency).Scan(&id)
+	if err != nil {
+		t.Fatalf("cannot hold draft key: %T", err)
+	}
+
+	waiter, cancel := context.WithCancel(ctx)
+	defer cancel()
+	done := make(chan struct{})
+	t.Cleanup(func() { <-done })
+	var got orders.StoredDraft
+	var waitErr error
+	go func() {
+		proposal := item
+		proposal.Title = "Different title"
+		got, waitErr = r.InsertOrLoad(waiter, key, input, proposal)
+		close(done)
+	}()
+	waitForBlock(t, ctx, holder, pid, done)
+
+	if cancelWaiter {
+		cancel()
+	} else if err := holder.Commit(ctx); err != nil {
+		t.Fatal("cannot commit winner")
+	}
+	select {
+	case <-ctx.Done():
+		t.Fatal("blocked INSERT did not return")
+	case <-done:
+	}
+
+	if cancelWaiter {
+		if got != (orders.StoredDraft{}) || !errors.Is(waitErr, context.Canceled) || errors.Is(waitErr, orders.ErrOutcomeUnknown) {
+			t.Fatalf("canceled insert = %+v, %T", got, waitErr)
+		}
+		if err := holder.Rollback(ctx); err != nil {
+			t.Fatal("cannot release draft key")
+		}
+		if _, found, err := r.Find(ctx, key); found || err != nil {
+			t.Fatal("single-slot pool did not confirm a miss after cancellation")
+		}
+		return
+	}
+	want := orders.StoredDraft{Input: input, Draft: orders.Draft{ID: id, Status: "draft", Item: item}}
+	if waitErr != nil || got != want {
+		t.Fatalf("blocked insert = %+v, %T; want committed winner %+v", got, waitErr, want)
+	}
+}
+
+func waitForBlock(t *testing.T, ctx context.Context, holder pgx.Tx, pid int32, done <-chan struct{}) {
+	t.Helper()
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			t.Fatal("timed out waiting for blocked INSERT")
+		case <-done:
+			t.Fatal("INSERT finished before the competing transaction released the key")
+		case <-ticker.C:
+			var blocked bool
+			err := holder.QueryRow(ctx, "SELECT pg_backend_pid() = ANY(pg_blocking_pids($1))", pid).Scan(&blocked)
+			if err != nil {
+				t.Fatalf("cannot check blocking session: %T", err)
+			}
+			if blocked {
+				return
+			}
+		}
+	}
+}
+
+func TestFailureBeforeCommit(t *testing.T) {
+	ctx := pgtest.Context(t)
+	cfg := pgtest.Config(t, "ORDERS_DATABASE_URL")
+	cfg.MaxConns = 1
+	pool := pgtest.OpenPool(t, ctx, cfg)
 	r := postgres.New(pool)
 	if err := r.Ready(ctx); err != nil {
 		t.Fatal("write plan unavailable on a migrated database")

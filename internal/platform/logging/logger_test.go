@@ -1,4 +1,4 @@
-package observe_test
+package logging_test
 
 import (
 	"bytes"
@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"example.com/shop/internal/platform/observe"
+	"example.com/shop/internal/platform/logging"
 	"go.opentelemetry.io/otel/trace"
 )
 
@@ -28,7 +28,7 @@ func TestLoggerNumericBounds(t *testing.T) {
 		{600, 0, "", "0"},
 	} {
 		var out bytes.Buffer
-		log := observe.Logger(&out, "orders", "v1", slog.LevelInfo)
+		log := logging.Logger(&out, "orders", "v1", slog.LevelInfo)
 		log.With("duration", tc.duration).Info("request ended", "status", tc.status)
 		var record map[string]json.RawMessage
 		if err := json.Unmarshal(out.Bytes(), &record); err != nil {
@@ -42,7 +42,7 @@ func TestLoggerNumericBounds(t *testing.T) {
 
 func TestLogger(t *testing.T) {
 	var out bytes.Buffer
-	log := observe.Logger(&out, "orders", "v1", slog.LevelWarn)
+	log := logging.Logger(&out, "orders", "v1", slog.LevelWarn)
 	log.Info("below threshold")
 	if out.Len() != 0 {
 		t.Fatal("logger wrote below threshold")

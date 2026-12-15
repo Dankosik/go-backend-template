@@ -5,10 +5,13 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 buf format --diff --exit-code
 buf lint
-git archive "$base" buf.yaml api/proto | tar -xf - -C "$tmp"
+schema=(buf.yaml api/proto)
+if git cat-file -e "$base:buf.lock" 2>/dev/null; then
+    schema+=(buf.lock)
+fi
+git archive "$base" "${schema[@]}" | tar -xf - -C "$tmp"
 (cd "$tmp" && buf build -o old.binpb)
 buf breaking --against "$tmp/old.binpb"
-# Keep the user's working tree intact even when generation fails.
 buf generate --output "$tmp"
 diff -ru internal/gen/go "$tmp/internal/gen/go"
 changes=$(git status --porcelain --untracked-files=all -- internal/gen/go)

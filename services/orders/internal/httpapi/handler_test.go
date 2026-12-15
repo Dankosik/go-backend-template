@@ -2,12 +2,15 @@ package httpapi_test
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"io"
+	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -45,8 +48,13 @@ func noCreate(t *testing.T) createFunc {
 
 func checkProblem(t *testing.T, w *httptest.ResponseRecorder, status int, code string) string {
 	t.Helper()
-	if w.Code != status || w.Header().Get("Content-Type") != "application/problem+json" || w.Header().Get("Cache-Control") != "no-store" {
-		t.Fatalf("got %d %v: %s", w.Code, w.Header(), w.Body)
+	res := w.Result()
+	defer func() { _ = res.Body.Close() }()
+	if res.StatusCode != status || res.Header.Get("Content-Type") != "application/problem+json" || res.Header.Get("Cache-Control") != "no-store" {
+		t.Fatalf("got %d %v: %s", res.StatusCode, res.Header, w.Body)
+	}
+	if status == http.StatusMethodNotAllowed && res.Header.Get("Allow") != "POST" {
+		t.Error("missing Allow: POST")
 	}
 	var p struct {
 		Type, Title, Code, Detail string
@@ -72,10 +80,10 @@ func TestCreate(t *testing.T) {
 		if key != (orders.RequestKey{BuyerID: "buyer-A", Key: "demo-001"}) || in != (orders.CreateInput{ProductID: "p1", ExpectedPriceMinor: 0, Currency: "RUB"}) {
 			t.Fatalf("Create got %+v, %+v", key, in)
 		}
-		return orders.Draft{ID: "ord_a", Status: "draft", Item: orders.ItemSnapshot{ProductID: "p1", Title: "Чай", Currency: "RUB"}}, nil
+		return orders.Draft{ID: "ord_a", Status: "draft", Item: orders.ItemSnapshot{ProductID: "p1", Title: "Tea", Currency: "RUB"}}, nil
 	}), "buyer-A", time.Hour)
 	for _, encoding := range []string{"", "Identity"} {
-		// The limit is inclusive and counts even trailing whitespace.
+
 		r := request(validBody + strings.Repeat(" ", 16384-len(validBody))).WithContext(parent)
 		r.Header.Set("Content-Type", "application/json; charset=UTF-8")
 		if encoding != "" {
@@ -85,10 +93,12 @@ func TestCreate(t *testing.T) {
 		r.URL.RawQuery = "buyer_id=untrusted-query"
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)
-		if w.Code != 201 || w.Header().Get("Content-Type") != "application/json" || w.Header().Get("Cache-Control") != "no-store" {
-			t.Fatalf("got %d, %v: %s", w.Code, w.Header(), w.Body)
+		res := w.Result()
+		_ = res.Body.Close()
+		if res.StatusCode != 201 || res.Header.Get("Content-Type") != "application/json" || res.Header.Get("Cache-Control") != "no-store" {
+			t.Fatalf("got %d, %v: %s", res.StatusCode, res.Header, w.Body)
 		}
-		want := `{"id":"ord_a","item":{"currency":"RUB","product_id":"p1","title":"Чай","unit_price_minor":0},"status":"draft"}`
+		want := `{"id":"ord_a","item":{"currency":"RUB","product_id":"p1","title":"Tea","unit_price_minor":0},"status":"draft"}`
 		got := jsontext.Value(w.Body.Bytes())
 		if err := got.Canonicalize(); err != nil || string(got) != want {
 			t.Errorf("unexpected draft: %s", w.Body)
@@ -143,6 +153,7 @@ func TestKey(t *testing.T) {
 		"duplicate_other": {"a", "b"},
 		"spaces":          {"a b"},
 		"unicode":         {"clé"},
+		"invalid_utf8":    {"k\xff"},
 		"length":          {strings.Repeat("a", 129)},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -204,9 +215,6 @@ func TestMountedRoutes(t *testing.T) {
 			h.ServeHTTP(w, r)
 			if target == "/orders" {
 				checkProblem(t, w, 405, "method_not_allowed")
-				if w.Header().Get("Allow") != "POST" {
-					t.Error("missing Allow: POST")
-				}
 			} else {
 				checkProblem(t, w, 404, "not_found")
 			}
@@ -232,15 +240,29 @@ func TestServiceErrors(t *testing.T) {
 		{errors.New("private driver error"), 500, "internal_error"},
 	} {
 		t.Run(tc.code, func(t *testing.T) {
-			const canary = "PRIVATE-DRIVER-CANARY"
+			const canary = "PRIVATE-CANARY"
+			var logs bytes.Buffer
+			defer log.SetFlags(log.Flags())
+			defer log.SetOutput(log.Writer())
+			defer slog.SetDefault(slog.Default())
+			slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
 			calls := 0
 			h := httpapi.New(createFunc(func(context.Context, orders.RequestKey, orders.CreateInput) (orders.Draft, error) {
 				calls++
 				return orders.Draft{ID: canary}, fmt.Errorf("%s: %w", canary, tc.err)
-			}), "buyer", time.Second)
+			}), canary+"-buyer", time.Second)
 			w := httptest.NewRecorder()
-			h.ServeHTTP(w, request(validBody))
+			r := request(strings.Replace(validBody, "p1", canary+"-product", 1))
+			r.Header.Set("Idempotency-Key", canary+"-key")
+			h.ServeHTTP(w, r)
 			detail := checkProblem(t, w, tc.status, tc.code)
+			var event struct {
+				Msg    string
+				Status int
+			}
+			if err := json.Unmarshal(logs.Bytes(), &event); err != nil || event.Msg != tc.code || event.Status != tc.status || strings.Contains(logs.String(), canary) {
+				t.Fatalf("expected one safe %q event with status %d, got %s", tc.code, tc.status, &logs)
+			}
 			if calls != 1 || strings.Contains(w.Body.String(), canary) {
 				t.Fatalf("unexpected calls=%d or sensitive response: %s", calls, w.Body)
 			}
@@ -285,7 +307,7 @@ func TestSlowBodyOverHTTP(t *testing.T) {
 	if err := conn.SetDeadline(time.Now().Add(4 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	// Never send the last byte. A context timer alone cannot unblock Read.
+
 	if _, err := io.WriteString(conn, "POST /orders HTTP/1.1\r\nHost: local\r\nContent-Type: application/json\r\nIdempotency-Key: slow\r\nContent-Length: 2\r\n\r\n{"); err != nil {
 		t.Fatal(err)
 	}
@@ -300,7 +322,6 @@ func TestSlowBodyOverHTTP(t *testing.T) {
 	}
 }
 
-// brokenReply simulates delivery failure after the service has confirmed a draft.
 type brokenReply struct {
 	*httptest.ResponseRecorder
 	writes int
