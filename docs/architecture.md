@@ -19,9 +19,13 @@ Depguard checks direct imports in the two example business packages and any serv
 - `server.Load` reads the process profile, version, log level, admin address and startup and shutdown budgets. `logging.Logger` writes JSON through `log/slog` without the OpenTelemetry SDK or PostgreSQL.
 - Services using PostgreSQL call `pg.LoadSettings` and pass the DSN and connection limit to `pg.Open` or `pg.OpenVerified`. Other services can skip database configuration entirely.
 - For [telemetry](../internal/platform/observe/README.md), read the endpoint with `server.CollectorEndpoint` and call `observe.Start` before instrumenting transports. With export enabled, call `pgmetrics.Record` after opening the single process-lifetime pool.
-- Register `pg.CloseStep(pool)` only after a successful open. Keep `observe.FlushStep(flush)` last. The app passes these named steps to `server.Shutdown` after the request drain and client cleanup. A failed flush warns without exposing the exporter error. Each step shares the remaining process budget.
+- Register `pg.CloseStep(pool)` only after a successful open. The app drains requests, closes outgoing clients, calls `observe.FlushStep(flush)` and then closes the pool. Flushing before a potentially blocking pool close preserves the final export opportunity. A failed flush warns without exposing the exporter error. Each step shares the remaining process budget.
 
 The services use Go's `net/http`, `encoding/json/v2` and `sync.WaitGroup.Go`. Tests use `t.Context()` to scope work to the test and `testing/synctest` to exercise timers without wall-clock sleeps. Separate [integration and smoke tests](operations.md) cover real network and database behavior.
+
+## Processes without a public listener
+
+A worker can use `server.ListenAdmin(startup, cfg.AdminAddr, check)` and the same `Serve` and `DrainStep` calls as a service with public traffic. The worker owns its queue and active jobs. Stop fetching jobs on termination, drain or persist unfinished work, and keep the pool open until those jobs release their connections. Readiness alone cannot stop a subscription. Test recovery from a crash after a durable effect but before acknowledgment.
 
 ## How `POST /orders` works
 

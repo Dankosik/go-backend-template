@@ -32,7 +32,7 @@ func Run(ctx context.Context) error {
 		return err
 	}
 	err = listeners.Serve(ctx)
-	return errors.Join(err, server.Shutdown(cfg.ShutdownTimeout, server.Step{Name: "requests", Run: listeners.Drain}))
+	return errors.Join(err, server.Shutdown(cfg.ShutdownTimeout, listeners.DrainStep(cfg.ReadinessDrainDelay)))
 }
 
 func validate(w http.ResponseWriter, r *http.Request) {

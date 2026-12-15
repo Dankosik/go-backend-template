@@ -20,6 +20,7 @@ type Settings struct {
 	Level                           slog.Level
 	AdminAddr                       string
 	StartupTimeout, ShutdownTimeout time.Duration
+	ReadinessDrainDelay             time.Duration
 }
 
 func Load(defaultAdmin string) (Settings, error) {
@@ -51,8 +52,16 @@ func Load(defaultAdmin string) (Settings, error) {
 	if s.StartupTimeout, err = Timeout("STARTUP_TIMEOUT", 5*time.Second); err != nil {
 		return s, err
 	}
-	s.ShutdownTimeout, err = Timeout("SHUTDOWN_TIMEOUT", 10*time.Second)
-	return s, err
+	if s.ShutdownTimeout, err = Timeout("SHUTDOWN_TIMEOUT", 10*time.Second); err != nil {
+		return s, err
+	}
+	if raw := os.Getenv("READINESS_DRAIN_DELAY"); raw != "" {
+		s.ReadinessDrainDelay, err = time.ParseDuration(raw)
+		if err != nil || s.ReadinessDrainDelay < 0 || s.ReadinessDrainDelay >= s.ShutdownTimeout {
+			return s, errors.New("READINESS_DRAIN_DELAY must be nonnegative and shorter than SHUTDOWN_TIMEOUT")
+		}
+	}
+	return s, nil
 }
 
 func CollectorEndpoint(local bool) (string, error) {

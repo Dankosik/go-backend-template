@@ -6,7 +6,7 @@ Start with the guarantee a caller needs. Use the [standalone HTTP project](adopt
 
 | Responsibility | Default | What the service owns |
 |---|---|---|
-| Startup and shutdown | Manual wiring in `internal/app`, `context`, `sync.WaitGroup.Go` and [ordered shutdown steps](../internal/platform/server/listeners.go) | Stop accepting work, drain requests, close clients and pools, then flush telemetry within one budget. |
+| Startup and shutdown | Manual wiring in `internal/app`, `context`, `sync.WaitGroup.Go` and [ordered shutdown steps](../internal/platform/server/listeners.go) | Withdraw readiness, drain requests and close outgoing clients. Flush telemetry before a potentially blocking pool close. Share one shutdown budget. |
 | Configuration | `os.LookupEnv` when absence differs from empty, decimal `strconv.ParseInt` and `time.ParseDuration` | Validate ranges and relationships. Identify the bad setting without printing its value. |
 | Identifiers | Service-owned validation rules. [Go 1.27 `uuid`](https://pkg.go.dev/uuid) for new v4/v7 IDs needed before a write. PostgreSQL generates existing draft IDs. | Keep published formats stable. Time-ordered IDs cannot establish transaction commit order. |
 | HTTP | `net/http`, `http.MaxBytesReader`, [JSON v2](https://pkg.go.dev/encoding/json/v2) and the [Orders problem contract](../api/http/orders.md) | Authorize every attempt before replay, bound body reads, reject unknown and duplicate fields, distinguish missing from zero and preserve error codes. |
@@ -64,7 +64,7 @@ Commit the consumer's inbox identity and local effect together before acknowledg
 
 Use the native client when the application needs broker-specific receipts or partition controls. Consider [Watermill Forwarder](https://watermill.io/advanced/forwarder/) when several adapters already share its routing. Check what a successful publish confirms. For SQL queue mode, verify the selected release contains the [partial batch fix](https://github.com/ThreeDotsLabs/watermill-sql/pull/63) and test redelivery after an acknowledgement timeout.
 
-Keep worker coordination in the owning app. Stop claiming work before closing resources. [Service discovery](add-service.md) expects one command per service. Consider separate modes of the same image if credentials or scaling must differ.
+Keep worker coordination in the owning app. Use [`server.ListenAdmin`](architecture.md#processes-without-a-public-listener) when a worker only needs probes. Stop claiming work before closing resources. [Service discovery](add-service.md) expects one command per service. Consider separate modes of the same image if credentials or scaling must differ.
 
 ### Telemetry and operations
 

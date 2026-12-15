@@ -28,25 +28,42 @@ type Listeners struct {
 }
 
 func Listen(startup context.Context, addr, adminAddr string, public Transport, check func(context.Context) error) (*Listeners, error) {
+	if public == nil {
+		return nil, errors.New("API transport required")
+	}
+	l, err := ListenAdmin(startup, adminAddr, check)
+	if err != nil {
+		return nil, err
+	}
+	var lc net.ListenConfig
+	l.api, err = lc.Listen(startup, "tcp", addr)
+	if err != nil {
+		_ = l.admin.Close()
+		return nil, errors.New("cannot bind API listener")
+	}
+	if err := startup.Err(); err != nil {
+		_ = l.api.Close()
+		_ = l.admin.Close()
+		return nil, err
+	}
+	l.public = public
+	return l, nil
+}
+
+func ListenAdmin(startup context.Context, adminAddr string, check func(context.Context) error) (*Listeners, error) {
 	if err := check(startup); err != nil {
 		return nil, errors.New("service readiness check failed")
 	}
 	var lc net.ListenConfig
-	api, err := lc.Listen(startup, "tcp", addr)
-	if err != nil {
-		return nil, errors.New("cannot bind API listener")
-	}
 	admin, err := lc.Listen(startup, "tcp", adminAddr)
 	if err != nil {
-		_ = api.Close()
 		return nil, errors.New("cannot bind admin listener")
 	}
 	if err := startup.Err(); err != nil {
-		_ = api.Close()
 		_ = admin.Close()
 		return nil, err
 	}
-	l := &Listeners{api: api, admin: admin, public: public}
+	l := &Listeners{admin: admin}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /livez", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
@@ -105,7 +122,6 @@ func (s *httpTransport) GracefulStop() {
 }
 
 func (s *httpTransport) Stop() {
-
 	s.mu.Lock()
 	if s.interrupt != nil {
 		s.interrupt()
@@ -120,10 +136,12 @@ func (l *Listeners) Serve(ctx context.Context) error {
 		_ = l.health.Serve(l.admin)
 		failed <- errors.New("admin listener stopped unexpectedly")
 	})
-	l.serving.Go(func() {
-		_ = l.public.Serve(l.api)
-		failed <- errors.New("API listener stopped unexpectedly")
-	})
+	if l.public != nil {
+		l.serving.Go(func() {
+			_ = l.public.Serve(l.api)
+			failed <- errors.New("API listener stopped unexpectedly")
+		})
+	}
 	slog.Info("serving")
 	defer l.stopping.Store(true)
 	select {
@@ -135,29 +153,71 @@ func (l *Listeners) Serve(ctx context.Context) error {
 }
 
 func (l *Listeners) Drain(ctx context.Context) error {
-	end, _ := ctx.Deadline()
-	var wg sync.WaitGroup
+	return l.drain(ctx, 0)
+}
+
+func (l *Listeners) drain(ctx context.Context, delay time.Duration) error {
+	if ctx == nil {
+		return errors.New("shutdown deadline required")
+	}
+	end, ok := ctx.Deadline()
+	if !ok {
+		return errors.New("shutdown deadline required")
+	}
+	l.stopping.Store(true)
+	if delay > 0 {
+		select {
+		case <-time.After(delay):
+		case <-ctx.Done():
+		}
+	}
+	grace, cancel := context.WithTimeout(ctx, time.Until(end)*4/5)
+	defer cancel()
 	done := make(chan struct{})
-	wg.Go(l.public.GracefulStop)
-	wg.Go(l.health.GracefulStop)
-	go func() { wg.Wait(); l.serving.Wait(); close(done) }()
-	timer := time.NewTimer(time.Until(end) * 4 / 5)
-	defer timer.Stop()
+	go func() {
+		if l.public != nil {
+			l.public.GracefulStop()
+		}
+		l.health.GracefulStop()
+		l.serving.Wait()
+		close(done)
+	}()
 	select {
 	case <-done:
-		return nil
-	case <-timer.C:
-		slog.Warn("forcing request shutdown")
-		l.health.Stop()
-		l.public.Stop()
+		if grace.Err() == nil {
+			return nil
+		}
+	case <-grace.Done():
+	}
+	slog.Warn("forcing request shutdown")
+	forced := make(chan struct{})
+	go func() {
+		var wg sync.WaitGroup
+		wg.Go(l.health.Stop)
+		if l.public != nil {
+			wg.Go(l.public.Stop)
+		}
+		wg.Wait()
 		<-done
+		close(forced)
+	}()
+	select {
+	case <-forced:
 		return errors.New("forced shutdown")
+	case <-ctx.Done():
+		return ctx.Err()
 	}
 }
 
 type Step struct {
 	Name string
 	Run  func(context.Context) error
+}
+
+func (l *Listeners) DrainStep(delay time.Duration) Step {
+	return Step{Name: "requests", Run: func(ctx context.Context) error {
+		return l.drain(ctx, delay)
+	}}
 }
 
 func Shutdown(timeout time.Duration, steps ...Step) error {
