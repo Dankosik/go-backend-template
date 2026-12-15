@@ -14,6 +14,8 @@ Go's nested `internal` directories keep service internals private. [Depguard rul
 
 ## Choosing shared packages
 
+Depguard checks direct imports in the two example business packages and any service's `internal/domain`, including nested packages. Business tests are exempt. Other directories and transitive dependencies require review. Keep business decisions with the service that owns the data.
+
 - `server.Load` reads the process profile, version, log level, admin address and startup and shutdown budgets. `logging.Logger` writes JSON through `log/slog` without the OpenTelemetry SDK or PostgreSQL.
 - Services using PostgreSQL call `pg.LoadSettings` and pass the DSN and connection limit to `pg.Open` or `pg.OpenVerified`. Other services can skip database configuration entirely.
 - For [telemetry](../internal/platform/observe/README.md), read the endpoint with `server.CollectorEndpoint` and call `observe.Start` before instrumenting transports. With export enabled, call `pgmetrics.Record` after opening the single process-lifetime pool.

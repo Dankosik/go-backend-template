@@ -4,12 +4,17 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"strings"
+	"unicode/utf8"
 
 	catalogv1 "example.com/shop/internal/gen/go/shop/catalog/v1"
 	"example.com/shop/services/catalog/internal/catalog"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 )
+
+const MaxResponseBytes = 64 << 10
 
 type Lookup interface {
 	GetProduct(ctx context.Context, productID string) (catalog.Product, error)
@@ -39,15 +44,37 @@ func (s *Server) GetProduct(ctx context.Context, req *catalogv1.GetProductReques
 	if err != nil {
 		return nil, lookupError(ctx, err)
 	}
+	result := productResponse(id, p)
+	if result == nil {
+		slog.WarnContext(ctx, "invalid_catalog_product")
+		return nil, status.Error(codes.DataLoss, "invalid catalog product")
+	}
 	slog.InfoContext(ctx, "published product read")
+	return result, nil
+}
+
+func productResponse(id string, p catalog.Product) *catalogv1.GetProductResponse {
+	if p.ProductID != id || p.UnitPriceMinor < 0 || p.Currency != "RUB" || !validTitle(p.Title) {
+		return nil
+	}
 	result := &catalogv1.GetProductResponse{
 		ProductId: p.ProductID, Title: p.Title,
-		UnitPriceMinor: &p.UnitPriceMinor, Currency: p.Currency,
+		UnitPriceMinor: new(p.UnitPriceMinor), Currency: p.Currency,
 	}
-	if p.DisplayTitle != "" {
-		result.DisplayTitle = &p.DisplayTitle
+	if proto.Size(result) > MaxResponseBytes {
+		return nil
 	}
-	return result, nil
+	if validTitle(p.DisplayTitle) {
+		result.DisplayTitle = new(p.DisplayTitle)
+		if proto.Size(result) > MaxResponseBytes {
+			result.DisplayTitle = nil
+		}
+	}
+	return result
+}
+
+func validTitle(s string) bool {
+	return len(s) <= MaxResponseBytes && strings.TrimSpace(s) != "" && utf8.ValidString(s) && !strings.ContainsRune(s, '\x00')
 }
 
 func lookupError(ctx context.Context, err error) error {
