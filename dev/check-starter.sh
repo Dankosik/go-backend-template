@@ -43,6 +43,6 @@ if [[ $mode == full ]]; then
     just pr "$base"
     exit 0
 fi
-just check
+just _fresh
 just images
 just smoke

@@ -1,6 +1,7 @@
 import 'dev/common.just'
 
 extra_go_dirs := "tests"
+check_tags := "integration,smoke"
 
 default:
     @just --list
@@ -73,7 +74,7 @@ rehearse plan:
     @bash dev/rehearse.sh "$1"
 
 verify base="HEAD":
-    just check
+    just _fresh
     just contracts "$1"
     go test -count=1 -race ./...
     just integration
