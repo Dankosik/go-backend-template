@@ -44,8 +44,16 @@ func TestGuardHTTPAbortsCommittedResponses(t *testing.T) {
 		"switch": func(_ *testing.T, w http.ResponseWriter) { w.WriteHeader(http.StatusSwitchingProtocols) },
 		"ok":     func(_ *testing.T, w http.ResponseWriter) { w.WriteHeader(http.StatusOK) },
 		"header": func(_ *testing.T, w http.ResponseWriter) { w.WriteHeader(201) },
-		"body":   func(_ *testing.T, w http.ResponseWriter) { _, _ = w.Write([]byte("partial")) },
-		"string": func(_ *testing.T, w http.ResponseWriter) { _, _ = io.WriteString(w, "partial") },
+		"body": func(t *testing.T, w http.ResponseWriter) {
+			if n, err := w.Write([]byte("partial")); err != nil || n != len("partial") {
+				t.Errorf("Write = %d, %v", n, err)
+			}
+		},
+		"string": func(t *testing.T, w http.ResponseWriter) {
+			if n, err := io.WriteString(w, "partial"); err != nil || n != len("partial") {
+				t.Errorf("WriteString = %d, %v", n, err)
+			}
+		},
 		"flush": func(t *testing.T, w http.ResponseWriter) {
 			flusher, ok := w.(http.Flusher)
 			if !ok {
@@ -183,7 +191,9 @@ func TestGuardHTTPUncommittedPanic(t *testing.T) {
 		if _, ok := w.(io.ReaderFrom); !ok {
 			t.Error("lost ReaderFrom")
 		}
-		_, _ = io.Copy(w, io.LimitReader(strings.NewReader(""), 1))
+		if n, err := io.Copy(w, io.LimitReader(strings.NewReader(""), 1)); err != nil || n != 0 {
+			t.Errorf("empty copy = %d, %v", n, err)
+		}
 		panic("private")
 	}), 0, nil)
 	h.ServeHTTP(w, httptest.NewRequest("GET", "/", nil))
@@ -250,8 +260,11 @@ func TestOverloadRespondsBeforeRequestBodyCompletes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, _ = io.Copy(io.Discard, res.Body)
+	_, readErr := io.Copy(io.Discard, res.Body)
 	_ = res.Body.Close()
+	if readErr != nil {
+		t.Fatalf("incomplete overload response: %v", readErr)
+	}
 	if res.StatusCode != 503 || !res.Close {
 		t.Fatal("expected 503 and connection close before the final chunk")
 	}

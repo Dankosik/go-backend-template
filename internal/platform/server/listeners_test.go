@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net"
 	"net/http"
 	"strings"
@@ -10,6 +11,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"example.com/shop/internal/platform/logtest"
 )
 
 const loopback = "127.0.0.1:0"
@@ -34,6 +37,42 @@ func TestHTTPServerBudgets(t *testing.T) {
 			s.WriteTimeout != timeout+time.Second || s.IdleTimeout != 30*time.Second {
 			t.Errorf("unexpected HTTP limits for request timeout %v", timeout)
 		}
+	}
+}
+
+type closeErrorListener struct{ net.Listener }
+
+func (l closeErrorListener) Close() error {
+	return errors.Join(l.Listener.Close(), errors.New("SYNTHETIC-CANARY"))
+}
+
+func TestGracefulStopReportsListenerFailure(t *testing.T) {
+	var logs strings.Builder
+	logtest.SetDefault(t, slog.New(slog.NewTextHandler(&logs, nil)))
+	listener, err := net.Listen("tcp", loopback)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := NewHTTP(http.NotFoundHandler(), time.Second)
+	defer s.Stop()
+	done := make(chan error, 1)
+	go func() { done <- s.Serve(closeErrorListener{listener}) }()
+	client := &http.Client{Timeout: 3 * time.Second}
+	defer client.CloseIdleConnections()
+	resp, err := client.Do(getRequest(t, t.Context(), "http://"+listener.Addr().String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := resp.Body.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s.GracefulStop()
+	if err := <-done; !errors.Is(err, http.ErrServerClosed) {
+		t.Fatalf("Serve returned %v", err)
+	}
+	logged := logs.String()
+	if !strings.Contains(logged, "level=WARN") || !strings.Contains(logged, "HTTP listener shutdown failed") || strings.Contains(logged, "SYNTHETIC-CANARY") {
+		t.Fatal("expected a safe warning for the listener close failure")
 	}
 }
 
@@ -192,6 +231,8 @@ func TestReadinessAndGracefulDrain(t *testing.T) {
 }
 
 func TestListenerFailureForcesStuckRequest(t *testing.T) {
+	var logs strings.Builder
+	logtest.SetDefault(t, slog.New(slog.NewTextHandler(&logs, nil)))
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	started := make(chan struct{})
@@ -235,4 +276,7 @@ func TestListenerFailureForcesStuckRequest(t *testing.T) {
 		t.Fatal("shutdown returned before handler acknowledged cancellation")
 	}
 	<-clientDone
+	if strings.Contains(logs.String(), "HTTP listener shutdown failed") {
+		t.Fatal("forced cancellation reported as listener failure")
+	}
 }

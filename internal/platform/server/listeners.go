@@ -116,7 +116,9 @@ func (s *httpTransport) GracefulStop() {
 	s.mu.Lock()
 	s.interrupt = cancel
 	s.mu.Unlock()
-	_ = s.Shutdown(ctx)
+	if err := s.Shutdown(ctx); err != nil && !errors.Is(err, context.Canceled) {
+		slog.Warn("HTTP listener shutdown failed")
+	}
 
 	s.active.Wait()
 }
