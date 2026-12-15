@@ -1,0 +1,16 @@
+services:
+  catalog:
+    cpus: 0.5
+    mem_limit: 256m
+    memswap_limit: 256m
+    environment:
+      GOMEMLIMIT: 192MiB
+      SERVICE_INSTANCE_ID: catalog-limited
+  orders:
+    cpus: 0.5
+    mem_limit: 256m
+    memswap_limit: 256m
+    environment:
+      GOMEMLIMIT: 192MiB
+      SERVICE_INSTANCE_ID: orders-limited
+      MAX_IN_FLIGHT: "1"

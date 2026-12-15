@@ -43,6 +43,15 @@ func readBatches(t *testing.T, name string, batch proto.Message, check func()) {
 
 func serviceName(t *testing.T, res *resource.Resource) string {
 	t.Helper()
+	name, instance := serviceIdentity(t, res)
+	if instance != name+"-smoke" {
+		t.Fatal("unexpected OTLP instance")
+	}
+	return name
+}
+
+func serviceIdentity(t *testing.T, res *resource.Resource) (string, string) {
+	t.Helper()
 	var name, instance string
 	for _, a := range res.GetAttributes() {
 		switch a.Key {
@@ -52,10 +61,59 @@ func serviceName(t *testing.T, res *resource.Resource) string {
 			instance = a.Value.GetStringValue()
 		}
 	}
-	if (name != "catalog" && name != "orders") || instance != name+"-smoke" {
+	if name != "catalog" && name != "orders" {
 		t.Fatal("unexpected OTLP service identity")
 	}
-	return name
+	return name, instance
+}
+
+func checkRuntime(t *testing.T) {
+	processors := make(map[string]int64)
+	var batch metrics.ExportMetricsServiceRequest
+	readBatches(t, "metrics", &batch, func() {
+		for _, rm := range batch.ResourceMetrics {
+			name, instance := serviceIdentity(t, rm.Resource)
+			limited := instance == name+"-limited"
+			if !limited && instance != name+"-smoke" {
+				t.Fatal("unexpected runtime instance")
+			}
+			values := make(map[string]int64)
+			for _, scope := range rm.ScopeMetrics {
+				for _, m := range scope.Metrics {
+					switch m.Name {
+					case "go.processor.limit", "go.config.gogc", "go.memory.limit":
+						points := m.GetSum().GetDataPoints()
+						_, duplicate := values[m.Name]
+						if duplicate || len(points) != 1 || len(points[0].Attributes) != 0 {
+							t.Fatalf("%s: expected one unlabelled %s", instance, m.Name)
+						}
+						values[m.Name] = points[0].GetAsInt()
+					}
+				}
+			}
+			if values["go.config.gogc"] != 100 || values["go.processor.limit"] < 1 {
+				t.Fatalf("%s: unexpected runtime settings %v", instance, values)
+			}
+			if limit, present := values["go.memory.limit"]; present != limited || limited && limit != 192<<20 {
+				t.Fatalf("%s: unexpected memory limit %d, present=%t", instance, limit, present)
+			}
+			p := values["go.processor.limit"]
+			if previous, ok := processors[instance]; ok && previous != p {
+				t.Fatalf("%s: parallelism changed from %d to %d during the run", instance, previous, p)
+			}
+			processors[instance] = p
+		}
+	})
+	for _, name := range []string{"orders", "catalog"} {
+		control, limited := processors[name+"-smoke"], processors[name+"-limited"]
+		if control < 1 || limited != min(control, 2) {
+			t.Fatalf("%s: unexpected processor limits, control=%d limited=%d", name, control, limited)
+		}
+		t.Logf("%s: GOMAXPROCS %d → %d, GOGC 100, GOMEMLIMIT 192MiB", name, control, limited)
+		if control <= 2 {
+			t.Log("Quota detection is inconclusive with two or fewer available CPUs")
+		}
+	}
 }
 
 func checkTelemetry(t *testing.T) {

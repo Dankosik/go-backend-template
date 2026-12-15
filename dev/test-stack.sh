@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
-mode=${1:?integration, smoke, matrix or rehearse}
-case $mode in integration|smoke|matrix|rehearse) ;; *) exit 2 ;; esac
+mode=${1:?integration, smoke, runtime, matrix or rehearse}
+case $mode in integration|smoke|runtime|matrix|rehearse) ;; *) exit 2 ;; esac
 project="gbt-$(openssl rand -hex 8)"
 scratch=$(mktemp -d)
 export CERTS_DIR="$scratch" SMOKE_STATE="$scratch" SMOKE_PROJECT="$project" DB_PORT=0 OTEL_PORT=0
@@ -123,7 +123,7 @@ wait_ready() {
     curl -fsS --retry 20 --retry-delay 1 --max-time 2 --retry-all-errors "$1/readyz" >/dev/null
 }
 start_pair() {
-    compose up -d catalog orders
+    compose "$@" up -d catalog orders
     [[ $(docker inspect --format '{{.Image}}' "$(compose ps -q catalog)") == "$CATALOG_IMAGE" ]]
     [[ $(docker inspect --format '{{.Image}}' "$(compose ps -q orders)") == "$ORDERS_IMAGE" ]]
     CATALOG_TARGET=$(compose port catalog 9090)
@@ -193,7 +193,34 @@ fi
 private_marker="private-$project"
 export SMOKE_RESOURCE_ATTRIBUTES="smoke.marker=$private_marker"
 export ORDERS_TEST_SHUTDOWN_TIMEOUT=8s
+test_shutdown() {
+    ORDERS_CONTAINER=$(compose ps -q orders)
+    export ORDERS_CONTAINER
+    SMOKE_SHUTDOWN="$1" run_smoke shutdown
+}
+stop_cleanly() {
+    compose stop -t "$2" "$1"
+    [[ $(docker inspect --format '{{.State.ExitCode}}' "$(compose ps -a -q "$1")") == 0 ]]
+}
 start_pair
+if [[ $mode == runtime ]]; then
+    stop_cleanly orders 18
+    stop_cleanly catalog 18
+    start_pair -f dev/runtime.yaml
+    for svc in catalog orders; do
+        docker inspect "$(compose ps -q "$svc")" | jq -e '
+            .[0] | .HostConfig.NanoCpus == 500000000 and
+            .HostConfig.Memory == 268435456 and .HostConfig.MemorySwap == 268435456 and
+            all(.Config.Env[]; test("^(GOMAXPROCS|GOGC)=") | not)
+        ' >/dev/null || { echo "Unexpected runtime configuration for $svc" >&2; exit 1; }
+    done
+    run_smoke services
+    test_shutdown runtime
+    stop_cleanly catalog 18
+    stop_cleanly collector 10
+    SMOKE_MARKER="$private_marker" run_smoke runtime
+    exit 0
+fi
 export EXPECT_TITLE="Tea 100 g"
 go test -count=1 -tags integration -v ./tests/contract
 compose exec -T db psql -v ON_ERROR_STOP=1 -U catalog_migrator -d catalog \
@@ -287,18 +314,11 @@ wait_ready "$CATALOG_ADMIN_URL"
 wait_ready "$ORDERS_ADMIN_URL"
 [[ $(post "$SMOKE_KEY") == 201 ]]
 cmp "$scratch/body" "$scratch/saved"
-test_shutdown() {
-    ORDERS_CONTAINER=$(compose ps -q orders)
-    export ORDERS_CONTAINER
-    SMOKE_SHUTDOWN="$1" run_smoke shutdown
-}
 test_shutdown drain
 start_pair
 test_shutdown forced
-compose stop -t 18 catalog
-[[ $(docker inspect --format '{{.State.ExitCode}}' "$(compose ps -a -q catalog)") == 0 ]]
-compose stop -t 10 collector
-[[ $(docker inspect --format '{{.State.ExitCode}}' "$(compose ps -a -q collector)") == 0 ]]
+stop_cleanly catalog 18
+stop_cleanly collector 10
 SMOKE_TRACE="$live_trace" SMOKE_MARKER="$private_marker" run_smoke telemetry
 compose logs --no-log-prefix collector >"$scratch/collector.log"
 compose logs --no-log-prefix catalog orders >"$scratch/services.log"
