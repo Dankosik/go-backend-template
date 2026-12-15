@@ -21,7 +21,7 @@ source_module=$(go list -m -f '{{.Path}}')
 export source_module module
 yq '.linters.settings.depguard.rules.business.files |= map(select(contains("/domain/") or startswith("!"))) |
     (.linters.settings.depguard.rules[].deny[].pkg | select(. == strenv(source_module) + "/" or startswith(strenv(source_module) + "/"))) |= (strenv(module) + .[strenv(source_module) | length:])' .golangci.yml >"$tmp/.golangci.yml"
-for file in internal/platform/{logging/{logger,logger_test},server/{config,config_test,listeners,listeners_test}}.go; do
+for file in internal/platform/{logging/{logger,logger_test},server/{config,config_test,listeners,listeners_test,drain_test}}.go; do
     sed "s|\"$source_module/|\"$module/|g" "$file" >"$tmp/$file"
 done
 git rev-parse HEAD >"$tmp/TEMPLATE_REVISION"
