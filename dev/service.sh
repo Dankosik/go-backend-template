@@ -50,7 +50,11 @@ service_targets() {
 image_tag() { printf '%s-%s:%s\n' "${IMAGE_PREFIX:-shop}" "$1" "${2:-local}"; }
 
 image_id() {
-    docker image inspect --format '{{.Id}}' "$(image_tag "$1")"
+    local file="bin/.images/$1" current
+    [[ -s $file ]] || fail "No build record for $1. Run just images."
+    current=$(docker image inspect --format '{{.Id}}' "$(image_tag "$1")") || fail "Missing image for $1."
+    [[ $current == "$(<"$file")" ]] || fail "The $1 tag changed since the build. Run just images."
+    printf '%s\n' "$current"
 }
 
 reset_smoke() {
@@ -96,12 +100,15 @@ for target in "${targets[@]}"; do
                 changes=$(git status --porcelain --untracked-files=all)
                 if [[ -z $changes ]]; then revision=$sha; fi
             fi
-            docker buildx build --load --file build/Dockerfile --build-arg "SERVICE=$name" \
+            mkdir -p bin/.images
+            : >"bin/.images/$target"
+            docker buildx build --load --iidfile "bin/.images/$target" --file build/Dockerfile --build-arg "SERVICE=$name" \
                 --build-arg "CMD=${target#*.}" --label "org.opencontainers.image.revision=$revision" \
                 --tag "$(image_tag "$target")" . ;;
         scan)
+            image=$(image_id "$target")
             trivy image --scanners vuln --severity HIGH,CRITICAL --exit-code 1 \
-                --image-src docker "$(image_tag "$target")" ;;
+                --image-src docker "$image" ;;
         test) go test -count=1 "./services/$name/..." ;;
         build) build_service "$target" ;;
     esac
