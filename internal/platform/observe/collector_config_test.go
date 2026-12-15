@@ -27,9 +27,9 @@ func clearCollectorSettings(t *testing.T) {
 	t.Helper()
 	t.Setenv("SERVICE_INSTANCE_ID", "")
 	t.Setenv("OTEL_TRACES_SAMPLER", "always_on")
-	for _, signal := range []string{"", "TRACES_", "METRICS_"} {
-		for _, field := range []string{"CERTIFICATE", "CLIENT_CERTIFICATE", "CLIENT_KEY", "TIMEOUT", "COMPRESSION", "PROTOCOL"} {
-			t.Setenv(otlpPrefix+signal+field, "")
+	for _, entry := range os.Environ() {
+		if name, _, _ := strings.Cut(entry, "="); strings.HasPrefix(name, otlpPrefix) {
+			t.Setenv(name, "")
 		}
 	}
 }

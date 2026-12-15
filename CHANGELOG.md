@@ -2,6 +2,16 @@
 
 Template tags identify source snapshots. Track deployed service versions separately.
 
+## 1.3.0 · Unreleased
+
+- OTLP/HTTP supports private roots, client certificates, per-signal deadlines and a trusted optional instance ID. Redirects remain disabled. Review [collector settings](internal/platform/observe/README.md) before upgrading. Invalid effective settings now fail startup.
+- Admin probes stay live through the public drain. Workers can use `server.ListenAdmin` on its own. Optional `READINESS_DRAIN_DELAY` counts against the shared shutdown deadline. Flush telemetry before closing the database pool.
+- Optional `MAX_IN_FLIGHT` limits concurrent public handlers. Orders returns `503 overloaded` and Catalog returns `RESOURCE_EXHAUSTED` on saturation. Panic handling protects the response boundary. Orders still requires local mode.
+- Application integration tests exercise real listeners, TLS negotiation, overload and shutdown. CI checks toolchain alignment, workflow syntax and transport imports. Only superseded pull request runs are canceled.
+- Go smoke tests verify the Collector's OTLP payloads, interrupted inserts and draft replay across upgrades. Compose still owns the disposable environment.
+
+Install the updated tool pins before running checks. Both new process settings default to the previous admission and routing behavior. No migration or protobuf field change is required. Roll back each service with its previous image and matching configuration.
+
 ## 1.2.0 · 2026-12-15
 
 - Every image must pass a smoke scenario. Run `just smoke` after rebuilding and before `just evidence`. Additional services supply `services/<name>/smoke.sh`. Use a separate `IMAGE_PREFIX` per concurrent checkout.

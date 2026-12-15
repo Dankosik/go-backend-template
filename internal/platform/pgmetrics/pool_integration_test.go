@@ -24,6 +24,12 @@ import (
 )
 
 func TestBusyPoolSignals(t *testing.T) {
+	for _, entry := range os.Environ() {
+		if name, _, _ := strings.Cut(entry, "="); strings.HasPrefix(name, "OTEL_EXPORTER_OTLP_") {
+			t.Setenv(name, "")
+		}
+	}
+	t.Setenv("SERVICE_INSTANCE_ID", "")
 	t.Setenv("OTEL_METRIC_EXPORT_INTERVAL", "60000")
 	t.Setenv("OTEL_RESOURCE_ATTRIBUTES", "private.marker=synthetic-secret")
 	payload := make(chan []byte, 1)

@@ -63,13 +63,13 @@ Use the trace ID to pair the HTTP outcome with an Orders event. The event names 
 
 ## Failure and recovery checks
 
-`just integration` covers an existing Catalog row through migration 1 to 2, repeated migrations, permissions, concurrent writes and busy pool metrics. The lost-confirmation test commits a real transaction and simulates a dropped `COMMIT` reply. Tests under `internal` and `services` run with `-count=1 -race`.
+`just integration` covers an existing Catalog row through migration 1 to 2, repeated migrations, permissions, concurrent writes and busy pool metrics. The lost-confirmation test commits a real transaction and simulates a dropped `COMMIT` reply. Separate cases distinguish a cancellation before dispatch and a confirmed rollback. Both application entry points run against PostgreSQL under `-race`. The tests verify production Catalog refuses a plaintext database, the local RPC works over mTLS and Orders rejects an excess request without losing the saved draft.
 
 After `just images`, run `just smoke`. A collector and temporary certificates support these checks against the actual images.
 
-- Catalog rejects missing and untrusted client certificates. A trusted client completes an RPC after each refusal.
+- Catalog rejects TLS 1.2 and missing or untrusted client certificates. A trusted TLS 1.3 client completes an RPC after each refusal.
 - Orders drops readiness in read-only mode, on loss of INSERT and on removal of the unique constraint. Tests cover replay and fresh requests while Catalog is down, health during a database outage and recovery.
 - On `SIGTERM` during an insert, releasing the lock within the drain window allows a `201` response and exit code 0. Holding it past that window forces shutdown and exit code 1.
-- The collector receives three spans with the same trace ID, duration histograms and both pools' metrics. The script checks service and collector logs for a synthetic private marker.
+- The test Collector writes length-prefixed OTLP protobuf batches to a disposable directory. [Go assertions](../tests/smoke/telemetry_test.go) check the parent chain across three spans, service and replica identity, duration histograms and both pools' metrics. The synthetic private marker must be absent from the exported batches and process logs. The interactive `just telemetry` recipe keeps the readable debug exporter.
 
-The [test script](../dev/test-stack.sh) creates an isolated Compose project on free ports per run and removes its resources on exit. Keep request keys, buyer IDs, bodies and connection strings out of diagnostics.
+The [test script](../dev/test-stack.sh) creates an isolated Compose project on free ports per run and removes its resources on exit. It starts and stops the container pairs. [Go smoke tests](../tests/smoke) hold the SQL lock, wait for the blocked insert, verify the container identity before signaling, and compare persisted results across restarts. Keep request keys, buyer IDs, bodies and connection strings out of diagnostics.
