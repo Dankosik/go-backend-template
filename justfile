@@ -76,7 +76,7 @@ integration:
     @bash dev/test-stack.sh integration
 
 smoke:
-    @bash dev/test-stack.sh smoke
+    @source dev/service.sh; CATALOG_IMAGE=$(image_tag catalog) ORDERS_IMAGE=$(image_tag orders) bash dev/test-stack.sh smoke
 
 matrix base:
     @bash dev/matrix.sh "$1"

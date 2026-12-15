@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"log/slog"
@@ -146,6 +147,7 @@ func (l *Listeners) Drain(ctx context.Context) error {
 	case <-done:
 		return nil
 	case <-timer.C:
+		slog.Warn("forcing request shutdown")
 		l.health.Stop()
 		l.public.Stop()
 		<-done
@@ -153,18 +155,32 @@ func (l *Listeners) Drain(ctx context.Context) error {
 	}
 }
 
-func Shutdown(timeout time.Duration, cleanup func(context.Context) error) error {
+type Step struct {
+	Name string
+	Run  func(context.Context) error
+}
+
+func Shutdown(timeout time.Duration, steps ...Step) error {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	done := make(chan error, 1)
-	go func() { done <- cleanup(ctx) }()
-	select {
-	case err := <-done:
-		if err == nil {
-			return ctx.Err()
+	var result error
+	for _, step := range steps {
+		if step.Run == nil {
+			continue
 		}
-		return err
-	case <-ctx.Done():
-		return ctx.Err()
+		start := time.Now()
+		done := make(chan error, 1)
+		go func() { done <- step.Run(ctx) }()
+		select {
+		case err := <-done:
+			if err != nil {
+				result = errors.Join(result, err)
+			}
+		case <-ctx.Done():
+		}
+		if err := ctx.Err(); err != nil {
+			return errors.Join(result, fmt.Errorf("shutdown timeout during %s after %s: %w", step.Name, time.Since(start), err))
+		}
 	}
+	return result
 }

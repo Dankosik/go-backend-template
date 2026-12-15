@@ -14,6 +14,7 @@ Template tags identify source snapshots. Track deployed service versions separat
 ### Upgrading from 1.0.0
 
 - Update imports from `observe.Logger` to `logging.Logger`. Load database settings with `pg.LoadSettings` and opt in to `server.CollectorEndpoint`. Use an unset `APP_ENV` or `local` for local recipes. An explicitly empty profile now fails.
+- Pass named `server.Step` values to `server.Shutdown` in cleanup order. For an HTTP-only service use `server.Shutdown(timeout, server.Step{Name: "requests", Run: listeners.Drain})`. All steps share one deadline, and a timeout identifies the blocked step.
 - Exported trace and metric resources contain only service name and version. Check dashboards that used other attributes from `OTEL_RESOURCE_ATTRIBUTES`.
 - No new migration or wire change is required. The Orders migration lost an explanatory comment, so its file checksum differs. Keep previous release archives intact. Running `just seed` refreshes the demo product titles. Existing order snapshots stay unchanged.
 - Verify with `just pr` against the previous commit. Roll back each service with its previous image and matching configuration.

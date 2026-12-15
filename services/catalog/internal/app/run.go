@@ -16,7 +16,6 @@ import (
 	"example.com/shop/services/catalog/internal/catalog"
 	"example.com/shop/services/catalog/internal/grpcserver"
 	"example.com/shop/services/catalog/internal/postgres"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"google.golang.org/grpc"
 )
@@ -33,36 +32,28 @@ func Run(ctx context.Context) (err error) {
 	if err != nil {
 		return errors.New("telemetry initialization failed")
 	}
-	var pool *pgxpool.Pool
-	var listeners *server.Listeners
+	var drain, closeDB server.Step
 	defer func() {
-		err = errors.Join(err, server.Shutdown(c.ShutdownTimeout, func(shutdown context.Context) error {
-			var drainErr error
-			if listeners != nil {
-				slog.Info("draining requests")
-				drainErr = listeners.Drain(shutdown)
-			}
-			if pool != nil {
-				slog.Info("closing database pool")
-				pool.Close()
-			}
-			if listeners != nil {
-				slog.Info("flushing telemetry")
-			}
-			if flush(shutdown) != nil {
+		export := server.Step{Name: "telemetry", Run: func(stop context.Context) error {
+			if flush(stop) != nil {
 				slog.Warn("telemetry flush failed")
 			}
-			return drainErr
-		}))
+			return nil
+		}}
+		err = errors.Join(err, server.Shutdown(c.ShutdownTimeout, drain, closeDB, export))
 	}()
 	open := pg.OpenVerified
 	if c.Local {
 		open = pg.Open
 	}
-	pool, err = open(startup, c.db.DatabaseURL, c.db.MaxConns)
+	pool, err := open(startup, c.db.DatabaseURL, c.db.MaxConns)
 	if err != nil {
 		return errors.New("database startup failed")
 	}
+	closeDB = server.Step{Name: "database", Run: func(context.Context) error {
+		pool.Close()
+		return nil
+	}}
 	if c.collector != "" {
 		pgmetrics.Record(pool)
 	}
@@ -79,7 +70,7 @@ func Run(ctx context.Context) (err error) {
 	svc := catalog.New(postgres.New(pool))
 	catalogv1.RegisterCatalogServiceServer(rpc, grpcserver.New(svc))
 
-	listeners, err = server.Listen(startup, c.addr, c.AdminAddr, rpc, func(ctx context.Context) error {
+	listeners, err := server.Listen(startup, c.addr, c.AdminAddr, rpc, func(ctx context.Context) error {
 		_, err := pool.Exec(ctx, "SELECT id, title, display_title, unit_price_minor, currency, published FROM public.products LIMIT 0")
 		return err
 	})
@@ -87,6 +78,7 @@ func Run(ctx context.Context) (err error) {
 		rpc.Stop()
 		return err
 	}
+	drain = server.Step{Name: "requests", Run: listeners.Drain}
 	cancel()
 	return listeners.Serve(ctx)
 }

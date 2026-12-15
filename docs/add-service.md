@@ -12,3 +12,9 @@ Identify the owner, operation, data source and rollback unit. If only load diffe
 [dev/service.sh](../dev/service.sh) compares all directories under `services/` with the `main` packages visible to `go list` across the module. Each service needs exactly one command at the path above. The filename is arbitrary. A missing command or an extra command elsewhere fails validation even for a single-service build. Supporting a second binary requires updating discovery and build rules.
 
 Leave `APP_ENV` unset or set it to `local` for local runs. When a migrations directory exists, `just run` supplies the local `DATABASE_URL`. Without it, the recipe leaves database settings untouched and `just migrate <name>` reports that there are no migrations.
+
+## Optional file uploads
+
+Keep uploads with the service that owns the object. Authenticate the caller and authorize the target before creating an upload. Use the provider's maintained SDK, a server-selected object key, a hard size limit, a deadline and bounded streaming buffers. For direct uploads, issue a short-lived grant scoped to that object. Keep signed URLs out of logs.
+
+Before marking an upload complete in the database, verify its owner, length, checksum and exact object version against the provider. On cancellation or a lost completion reply, reconcile that version first. Expire unfinished multipart uploads and remove orphans only after confirming that no accepted record refers to them. Test both a lost reply and a cancellation racing completion against the chosen provider. Catalog and Orders have no storage dependency.

@@ -17,6 +17,8 @@ On the admin address, `GET /livez` checks that the process can respond. `GET /re
 
 ## Troubleshooting
 
+Shutdown steps run in order under one deadline. A `forcing request shutdown` warning precedes forced interruption. On total budget exhaustion, the error names the active step (`requests`, `catalog client`, `database` or `telemetry`) and its elapsed time. The process exits unsuccessfully even when cleanup remains blocked.
+
 | Symptom | Action |
 |---|---|
 | Database unavailable | Check the instance, network, database name, application privileges and pool utilization. Test as the application role. Restore access and wait for `/readyz` to return `200`. A database outage alone does not require restarting services. |

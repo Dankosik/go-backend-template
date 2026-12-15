@@ -9,4 +9,5 @@ for name in catalog orders; do
     docker buildx build --load --file "$tmp/build/Dockerfile" --build-arg "SERVICE=$name" \
       --tag "$(image_tag "$name" "$base")" "$tmp"
 done
-OLD_CATALOG=$(image_tag catalog "$base") OLD_ORDERS=$(image_tag orders "$base") bash dev/test-stack.sh matrix
+OLD_CATALOG=$(image_tag catalog "$base") OLD_ORDERS=$(image_tag orders "$base") \
+    NEW_CATALOG=$(image_tag catalog) NEW_ORDERS=$(image_tag orders) bash dev/test-stack.sh matrix

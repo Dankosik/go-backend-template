@@ -16,7 +16,6 @@ import (
 	"example.com/shop/services/orders/internal/httpapi"
 	"example.com/shop/services/orders/internal/orders"
 	"example.com/shop/services/orders/internal/postgres"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"google.golang.org/grpc"
@@ -34,44 +33,29 @@ func Run(ctx context.Context) (err error) {
 	if err != nil {
 		return errors.New("telemetry initialization failed")
 	}
-	var pool *pgxpool.Pool
-	var conn *grpc.ClientConn
-	var listeners *server.Listeners
+	var drain, closeClient, closeDB server.Step
 	defer func() {
-		err = errors.Join(err, server.Shutdown(c.ShutdownTimeout, func(shutdown context.Context) error {
-			var drainErr error
-			if listeners != nil {
-				slog.Info("draining requests")
-				drainErr = listeners.Drain(shutdown)
-			}
-			if conn != nil {
-				slog.Info("closing catalog client")
-				if conn.Close() != nil {
-					slog.Warn("catalog client close failed")
-				}
-			}
-			if pool != nil {
-				slog.Info("closing database pool")
-				pool.Close()
-			}
-			if listeners != nil {
-				slog.Info("flushing telemetry")
-			}
-			if flush(shutdown) != nil {
+		export := server.Step{Name: "telemetry", Run: func(stop context.Context) error {
+			if flush(stop) != nil {
 				slog.Warn("telemetry flush failed")
 			}
-			return drainErr
-		}))
+			return nil
+		}}
+		err = errors.Join(err, server.Shutdown(c.ShutdownTimeout, drain, closeClient, closeDB, export))
 	}()
-	pool, err = pg.Open(startup, c.db.DatabaseURL, c.db.MaxConns)
+	pool, err := pg.Open(startup, c.db.DatabaseURL, c.db.MaxConns)
 	if err != nil {
 		return errors.New("database startup failed")
 	}
+	closeDB = server.Step{Name: "database", Run: func(context.Context) error {
+		pool.Close()
+		return nil
+	}}
 	if c.collector != "" {
 		pgmetrics.Record(pool)
 	}
 
-	conn, err = grpc.NewClient(c.target,
+	conn, err := grpc.NewClient(c.target,
 		grpc.WithTransportCredentials(c.transport),
 		grpc.WithStatsHandler(otelgrpc.NewClientHandler()),
 		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(64<<10), grpc.MaxCallSendMsgSize(64<<10)),
@@ -80,16 +64,23 @@ func Run(ctx context.Context) (err error) {
 	if err != nil {
 		return errors.New("cannot initialize catalog client")
 	}
+	closeClient = server.Step{Name: "catalog client", Run: func(context.Context) error {
+		if conn.Close() != nil {
+			slog.Warn("catalog client close failed")
+		}
+		return nil
+	}}
 	lookup := catalogclient.New(catalogv1.NewCatalogServiceClient(conn), c.catalogTimeout)
 	repo := postgres.New(pool)
 	svc := orders.New(repo, lookup)
 	handler := httpapi.New(svc, "demo-buyer", c.requestTimeout)
 	api := server.NewHTTP(otelhttp.NewHandler(handler, "POST /orders"), c.requestTimeout)
 
-	listeners, err = server.Listen(startup, c.addr, c.AdminAddr, api, repo.Ready)
+	listeners, err := server.Listen(startup, c.addr, c.AdminAddr, api, repo.Ready)
 	if err != nil {
 		return err
 	}
+	drain = server.Step{Name: "requests", Run: listeners.Drain}
 	cancel()
 	return listeners.Serve(ctx)
 }
