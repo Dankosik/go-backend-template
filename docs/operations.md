@@ -37,9 +37,9 @@ On the admin address, `GET /livez` checks that the process can respond. `GET /re
 
 Set `MAX_IN_FLIGHT` separately for each process, based on the workload and available downstream capacity. Unset or empty keeps the previous unlimited behavior. Each public HTTP stack or unary gRPC server gets a single limit shared across connections. Admission happens before application work and does not wait for a slot. This does not cap open sockets or gRPC message decoding. Admin probes use separate handlers and can still fail when their database pool is busy.
 
-On overload Orders returns `503 overloaded` and Catalog returns `RESOURCE_EXHAUSTED`. Orders treats a refused Catalog lookup as `503 catalog_unavailable`. Keep the original request key if retrying. Incoming HTTP/1 requests rejected with a body close their connection to avoid waiting for the upload.
+On overload Orders returns `503 overloaded` and Catalog returns `RESOURCE_EXHAUSTED`. Orders treats a refused Catalog lookup as `503 catalog_unavailable`. Keep the original request key if retrying. When Orders rejects an HTTP/1 request before reading a declared or chunked body, it closes the connection without waiting for the upload. A fully read body still allows connection reuse.
 
-An application handler panic logs a fixed error event. Orders can still send `500 internal_error` before committing a response. After headers or a flush the transport aborts the response. A committed draft can survive either failure. Catalog returns `INTERNAL` on a unary handler panic. This policy covers the handler goroutine only. Never put request values in panic diagnostics.
+An application handler panic logs a fixed error event. Orders can still send `500 internal_error` before committing a response. Recovery cannot establish how much of the upload was read, so it closes HTTP/1 connections for requests with an announced body. After headers or a flush the transport aborts the response. A committed draft can survive either failure. Catalog returns `INTERNAL` on a unary handler panic. This policy covers the handler goroutine only. Never put request values in panic diagnostics.
 
 ## Troubleshooting
 
@@ -62,6 +62,27 @@ Admin remains available during the public drain. While reachable, `/readyz` repo
 | Shutdown interrupted | Stop sending traffic. Record the signal, readiness, active work and exit time. Allow more than `SHUTDOWN_TIMEOUT` externally. Check pending RPCs, SQL and unreleased pool connections. Clients and pools close after handlers drain. A draft might persist even if the response was lost. |
 
 A dropped HTTP response can follow a successful commit. A `503 outcome_unknown` means Orders itself missed confirmation from PostgreSQL. In either case, **retry for the same buyer with the original key and input**. Compare the returned ID and snapshot.
+
+## Diagnose Orders 503s
+
+Save one time window of JSON logs as `orders.ndjson`, one record per line. Count the [HTTP problem codes](../api/http/orders.md#failures-and-recovery) once per attempt. These events log at `WARN`, so `LOG_LEVEL=error` hides them. The counts include attempted responses even if the client disconnected. Readiness failures and transport refusals during shutdown can return a bare `503` outside these counts.
+
+```sh
+jq -r 'select(.service == "orders" and .status == 503) | .msg |
+  select(. == "outcome_unknown" or . == "catalog_unavailable" or
+         . == "authorization_unavailable" or . == "overloaded" or
+         . == "request_canceled")' orders.ndjson | sort | uniq -c
+```
+
+| Code | First action |
+|---|---|
+| `outcome_unknown` | Check Orders database connectivity around commit. Recover the possibly saved draft with the original buyer, key and input. |
+| `catalog_unavailable` | Check Catalog readiness, RPC latency, mTLS and admission limits. This attempt stopped before insertion. |
+| `authorization_unavailable` | Check the access provider and its buyer mapping. Orders never reached the draft lookup. Keep access checks enabled. |
+| `overloaded` | Check Orders handler saturation and downstream waits. Reduce traffic before raising `MAX_IN_FLIGHT`. |
+| `request_canceled` | Check client disconnects and shutdown timing. Confirm the outcome before starting another operation. |
+
+Use the [stage events](#traces-and-pool-pressure) to investigate a cause. For example, `draft commit unknown` and `outcome_unknown` can describe the same attempt. Keep stage events out of the totals.
 
 ## Traces and pool pressure
 

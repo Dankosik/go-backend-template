@@ -6,13 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"log/slog"
 	"strings"
 	"testing"
 	"time"
 
 	catalogv1 "example.com/shop/internal/gen/go/shop/catalog/v1"
+	"example.com/shop/internal/platform/logtest"
 	"example.com/shop/services/catalog/internal/catalog"
 	"example.com/shop/services/catalog/internal/grpcserver"
 	"google.golang.org/grpc/codes"
@@ -77,13 +77,7 @@ func TestInvalidRequestNeverLooksUp(t *testing.T) {
 func captureLogs(t *testing.T) *bytes.Buffer {
 	t.Helper()
 	var logs bytes.Buffer
-	previous, writer, flags := slog.Default(), log.Writer(), log.Flags()
-	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
-	t.Cleanup(func() {
-		slog.SetDefault(previous)
-		log.SetOutput(writer)
-		log.SetFlags(flags)
-	})
+	logtest.SetDefault(t, slog.New(slog.NewJSONHandler(&logs, nil)))
 	return &logs
 }
 

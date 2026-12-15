@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
-	"log"
 	"log/slog"
 	"net"
 	"net/http"
@@ -17,6 +16,7 @@ import (
 	"time"
 
 	"example.com/shop/internal/platform/logging"
+	"example.com/shop/internal/platform/logtest"
 	"example.com/shop/internal/platform/observe"
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
@@ -319,10 +319,7 @@ func TestShutdownDeadline(t *testing.T) {
 
 func TestFlushStep(t *testing.T) {
 	var out bytes.Buffer
-	defer log.SetOutput(log.Writer())
-	defer log.SetFlags(log.Flags())
-	defer slog.SetDefault(slog.Default())
-	slog.SetDefault(logging.Logger(&out, "test", "v1", slog.LevelWarn))
+	logtest.SetDefault(t, logging.Logger(&out, "test", "v1", slog.LevelWarn))
 	for _, failure := range []error{nil, errors.New(canary)} {
 		calls := 0
 		step := observe.FlushStep(func(ctx context.Context) error {
@@ -346,11 +343,7 @@ func TestCollectorFailureRedactsDiagnostics(t *testing.T) {
 	receiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { http.Error(w, canary, http.StatusBadRequest) }))
 	defer receiver.Close()
 	var out bytes.Buffer
-	previous := slog.Default()
-	defer log.SetOutput(log.Writer())
-	defer log.SetFlags(log.Flags())
-	slog.SetDefault(logging.Logger(&out, "test", "v1", slog.LevelInfo))
-	defer slog.SetDefault(previous)
+	logtest.SetDefault(t, logging.Logger(&out, "test", "v1", slog.LevelInfo))
 	stop, err := observe.Start(t.Context(), "test", "v1", receiver.URL)
 	if err != nil {
 		t.Fatal(err)

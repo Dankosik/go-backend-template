@@ -3,21 +3,18 @@ package app
 import (
 	"bytes"
 	"context"
-	"log"
 	"log/slog"
 	"strings"
 	"testing"
 
+	"example.com/shop/internal/platform/logtest"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
 
 func TestGuardUnary(t *testing.T) {
 	var logs bytes.Buffer
-	defer log.SetFlags(log.Flags())
-	defer log.SetOutput(log.Writer())
-	defer slog.SetDefault(slog.Default())
-	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	logtest.SetDefault(t, slog.New(slog.NewTextHandler(&logs, nil)))
 	const secret = "PRIVATE-CANARY"
 	guard := guardUnary(1)
 	calls := 0
