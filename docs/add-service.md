@@ -25,7 +25,11 @@ Exercise the service over its real interface with a deadline. Verify an accepted
 
 ## How recipes discover commands
 
-[dev/service.sh](../dev/service.sh) compares all directories under `services/` with the `main` packages visible to `go list` across the module. Each service needs exactly one command at the path above. The filename is arbitrary. A missing command or an extra command elsewhere fails validation even for a single-service build. Supporting a second binary requires updating discovery and build rules.
+[dev/service.sh](../dev/service.sh) compares the directories in every `services/<owner>/cmd/` with the `main` packages visible to `go list` across the module. The primary command shares its owner's name. Every additional directory is a separate command following the same naming rules. A missing primary or a command elsewhere fails validation even for a single-service build.
+
+For example, keep `generation/cmd/generation` and `generation/cmd/generation-worker` under `services/`. Use `just build generation` for the API, `just image generation generation-worker` for the worker and `just run generation generation-worker` to run it. Give the worker its own admin address and `services/generation/cmd/generation-worker/smoke.sh`. A worker scenario should prove job acceptance and completion before returning. See [process lifecycle](architecture.md#processes-without-a-public-listener).
+
+Primary output names stay unchanged. Sibling commands use `<owner>.<binary>` for binaries, image suffixes, smoke receipts and SBOMs. Dots cannot occur in either input. Run migrations once per owner, archive them once, and check compatibility with both running commands before rolling either one back.
 
 Leave `APP_ENV` unset or set it to `local` for local runs. When a migrations directory exists, `just run` supplies the local `DATABASE_URL`. Without it, the recipe leaves database settings untouched and `just migrate <name>` reports that there are no migrations.
 

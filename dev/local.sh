@@ -2,7 +2,7 @@
 set -euo pipefail
 source dev/service.sh
 name=${2:?service name required}
-select_local_service "$name"
+select_local_service "$name" "${3:-$name}"
 migrations="services/$name/migrations"
 if [[ -d $migrations ]]; then
     port=${DB_PORT:-55432}
@@ -17,4 +17,4 @@ elif [[ $1 == migrate ]]; then
     fail "No migrations for $name."
 fi
 [[ $1 == run ]] || exit 2
-run_service "$name"
+run_service "${targets[0]}"

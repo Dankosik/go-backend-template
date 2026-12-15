@@ -4,6 +4,8 @@ Template tags identify source snapshots. Track deployed service versions separat
 
 ## Unreleased
 
+- Add independently built commands under `services/<owner>/cmd/<binary>`. Each extra command needs its own image scenario. Existing primary names and service migrations stay unchanged.
+
 - `just check` enforces service ownership and adapter boundaries using the current module path in both the full template and generated projects.
 
 - The full template provisions each migration directory on `just up` and verifies upgrades in disposable databases. Add `verify.sql` for additional owners as described in [PostgreSQL checks](docs/add-service.md#postgresql-checks). Catalog checks its lookup permissions from the repository.

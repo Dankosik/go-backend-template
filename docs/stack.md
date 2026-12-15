@@ -65,7 +65,7 @@ Commit the consumer's inbox identity and local effect together before acknowledg
 
 Use the native client when the application needs broker-specific receipts or partition controls. Consider [Watermill Forwarder](https://watermill.io/advanced/forwarder/) when several adapters already share its routing. Check what a successful publish confirms. For SQL queue mode, verify the selected release contains the [partial batch fix](https://github.com/ThreeDotsLabs/watermill-sql/pull/63) and test redelivery after an acknowledgement timeout.
 
-Keep worker coordination in the owning app. Use [`server.ListenAdmin`](architecture.md#processes-without-a-public-listener) when a worker only needs probes. Stop claiming work before closing resources. [Service discovery](add-service.md) expects one command per service. Consider separate modes of the same image if credentials or scaling must differ.
+Keep worker coordination in the owning app. Use [`server.ListenAdmin`](architecture.md#processes-without-a-public-listener) when a worker only needs probes. Stop claiming work before closing resources. [Additional commands](add-service.md#how-recipes-discover-commands) let one owner build and scale a worker separately.
 
 ### Telemetry and operations
 

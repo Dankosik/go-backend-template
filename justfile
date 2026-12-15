@@ -28,8 +28,8 @@ telemetry:
 down:
     docker compose -f dev/compose.yaml --profile telemetry down
 
-run name:
-    @bash dev/local.sh run "$1"
+run name command="":
+    @bash dev/local.sh run "$1" "$2"
 
 migrate name:
     @bash dev/local.sh migrate "$1"
