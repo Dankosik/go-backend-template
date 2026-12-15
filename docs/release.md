@@ -82,6 +82,10 @@ The example below assumes a hypothetical Orders migration. The current revisions
 
 ## Before tagging the template
 
+For an urgent product fix, start from the recorded source SHA of the affected image on a maintenance branch. Apply the smallest compatible change. Test it against the deployed schema and neighbor digests including rollback, then build and verify the new digest. Port the fix to main and record which releases still need it. Keep previous images and configuration available until the rollback window closes.
+
+Use forward-only migrations with bounded lock waits. Add new columns before changing readers or writers. For large tables consider adding supported constraints with `NOT VALID`, repairing existing rows and validating separately. Rehearse on representative volumes. Never edit archived migrations, including existing Down blocks.
+
 On one source SHA, collect results from a clean README run, import restrictions, schema generation and compatibility, [Orders scenarios](../api/http/orders.md), database isolation and migrations. Include failure and recovery tests, mTLS, shutdown, telemetry, all image pairs, an independent Orders rollback and the [Profiles exercise](adopt.md). Identify simulated faults, skipped or failed checks, missing evidence and vulnerability decisions.
 
 Verify owners, retain the [MIT license](../LICENSE), update the [changelog](../CHANGELOG.md) and review [real-traffic requirements](../SECURITY.md). Template releases and service deployments are separate operations.

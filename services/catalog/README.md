@@ -16,18 +16,6 @@ The defaults are `GRPC_ADDR=127.0.0.1:9090` and `ADMIN_ADDR=127.0.0.1:8081`. RPC
 
 With mTLS, Catalog presents a server certificate and requires a valid client certificate from a trusted issuer. Dedicate that CA to approved clients. Chain validation alone does not restrict access to a particular client name. The product owns operation-level authorization.
 
-## Settings shared by Catalog and Orders
-
-| Variable | Requirement or default |
-|---|---|
-| `APP_ENV` | Required. Use `local` for the demo. Only Catalog supports `production`. |
-| `DATABASE_URL` | Service-specific DSN with application privileges. |
-| `DB_MAX_CONNS` | Default 10, range 1–1024. Keep DSN options `pool_min_conns` and `pool_min_idle_conns` at zero for bounded startup. |
-| `LOG_LEVEL`, `SERVICE_VERSION` | Default to `info` and `dev`. Version appears in logs and telemetry. |
-| `STARTUP_TIMEOUT`, `SHUTDOWN_TIMEOUT` | Default to 5s and 10s. Positive durations up to 5m. |
-| `READINESS_DRAIN_DELAY` | Optional route withdrawal time, default zero. Must be nonnegative and shorter than `SHUTDOWN_TIMEOUT`. |
-| `MAX_IN_FLIGHT` | Optional nonblocking public handler limit per process. Leave unset or empty for unlimited, otherwise set a decimal integer from 1 to 1000000. |
-| `TLS_CA_FILE`, `TLS_CERT_FILE`, `TLS_KEY_FILE` | Supply all three paths for gRPC mTLS. Only local mode permits omitting all three. |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | Base OTLP/HTTP URL. An empty value disables export and pool metric registration. |
+See [shared settings](../../docs/operations.md#settings-shared-by-catalog-and-orders).
 
 Check `rpc.server.call.duration`, RPC status and [pool metrics](../../internal/platform/observe/README.md) when diagnosing failures. Run `just test catalog` and `just integration` for verification.
