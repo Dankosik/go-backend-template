@@ -10,7 +10,8 @@ if [[ $full_tags == *,* ]]; then
 fi
 if [[ -n $full_tags ]]; then variants+=("$full_tags"); fi
 
-if [[ ${2:-} == --review ]]; then
+scope=${2:---all}
+if [[ $scope == --review ]]; then
     golangci-lint config verify -c dev/golangci.review.yml
     for tags in "${variants[@]}"; do
         echo "Reviewing tags=${tags:-default}"
@@ -19,16 +20,39 @@ if [[ ${2:-} == --review ]]; then
     exit 0
 fi
 
+jobs=${CHECK_JOBS-1}
+case $jobs in
+    1|2) ;;
+    *) echo "CHECK_JOBS must be 1 or 2." >&2; exit 2 ;;
+esac
+case $scope in
+    --host) variants=(''); jobs=1 ;;
+    --all) ;;
+    *) echo "Unknown check scope: $scope" >&2; exit 2 ;;
+esac
+
 cd -P .
-tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
 golangci-lint config verify -c .golangci.yml
 module=$(go list -m -f '{{.Path}}')
+host=$(go env GOOS GOARCH CGO_ENABLED)
+read -r os arch cgo <<<"${host//$'\n'/ }"
+tmp=$(mktemp -d)
+trap '
+    for pid in $(jobs -p); do
+        kill -TERM -- "-$pid" 2>/dev/null || true
+        wait "$pid" || true
+    done
+    rm -rf "$tmp"
+' EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
 result=0
 
 analyze_build() {
-    local tags=$1
-    printf 'Checking %s/%s CGO_ENABLED=%s tags=%s\n' "$(go env GOOS)" "$(go env GOARCH)" "$(go env CGO_ENABLED)" "${tags:-default}"
+    local tags=$1 platform=$2 files=$3
+    printf 'Checking %s tags=%s\n' "$platform" "${tags:-default}"
     go list -mod=readonly -tags="$tags" -f '{{.ImportPath}} {{join .Imports " "}}
 {{.ImportPath}}#test {{join .TestImports " "}} {{join .XTestImports " "}}
 {{range .GoFiles}}{{$.Dir}}/{{.}}
@@ -36,7 +60,7 @@ analyze_build() {
 {{end}}{{range .TestGoFiles}}{{$.Dir}}/{{.}}
 {{end}}{{range .XTestGoFiles}}{{$.Dir}}/{{.}}
 {{end}}' ./... |
-        awk -v root="$module/" -v dir="$PWD/" -v files="$tmp/selected" '
+        awk -v root="$module/" -v dir="$PWD/" -v files="$files" '
         function reject() {
             print "Forbidden import: " $1 " -> " $i > "/dev/stderr"
             failed = 1
@@ -69,21 +93,53 @@ analyze_build() {
         END { exit failed }
         ' || result=1
     go vet -mod=readonly -tags="$tags" ./... || result=1
-    golangci-lint run -c .golangci.yml --build-tags="$tags" ./... || result=1
+    golangci-lint run -c .golangci.yml --allow-parallel-runners="$parallel" --build-tags="$tags" ./... || result=1
 }
 
-for tags in "${variants[@]}"; do
-    analyze_build "$tags"
-done
-GOOS=linux GOARCH=amd64 CGO_ENABLED=0 analyze_build ''
+analyze_group() {
+    local i files="$tmp/selected.$1"
+    : >"$files"
+    for ((i=$1; i<${#variants[@]}; i+=jobs)); do
+        analyze_build "${variants[i]}" "$os/$arch CGO_ENABLED=$cgo" "$files"
+    done
+    if [[ $scope == --all ]] && (( ${#variants[@]} % jobs == $1 )); then
+        GOOS=linux GOARCH=amd64 CGO_ENABLED=0 analyze_build '' 'linux/amd64 CGO_ENABLED=0' "$files"
+    fi
+}
 
-if [[ -e .git ]]; then
+if [[ $jobs == 2 ]]; then
+    parallel=true
+    echo "Running static checks in two groups"
+    set -m
+    for group in 0 1; do
+        (
+            set +m
+            case ${GOMAXPROCS:-} in
+                1|2|3) ;;
+                *) export GOMAXPROCS=4 ;;
+            esac
+            analyze_group "$group"
+            exit "$result"
+        ) >"$tmp/log.$group" 2>&1 &
+        workers[group]=$!
+    done
+    set +m
+    for pid in "${workers[@]}"; do
+        wait "$pid" || result=1
+    done
+    cat "$tmp"/log.*
+else
+    parallel=false
+    analyze_group 0
+fi
+
+if [[ $scope == --all && -e .git ]]; then
     git ls-files -z --cached --others --exclude-standard -- '*.go' go.mod '*/go.mod' |
         while IFS= read -r -d '' file; do
             if [[ -f $file ]]; then printf '%s\n' "$file"; fi
         done | sort -u >"$tmp/expected"
-    printf 'go.mod\n' >>"$tmp/selected"
-    sort -u "$tmp/selected" >"$tmp/actual"
+    printf 'go.mod\n' >>"$tmp/selected.0"
+    sort -u "$tmp"/selected.* >"$tmp/actual"
     diff -u "$tmp/expected" "$tmp/actual" || result=1
 fi
 exit "$result"
