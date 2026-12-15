@@ -15,6 +15,7 @@ render() {
 }
 render dev/http/main.go.tmpl "$dir/cmd/$name/main.go"
 render dev/http/run.go.tmpl "$dir/internal/app/run.go"
+cp dev/http/validate_test.go.tmpl "$dir/internal/app/validate_test.go"
 render dev/http/README.md "$dir/README.md"
 cp dev/http/smoke.sh "$dir/"
 gofmt -w "$dir"
