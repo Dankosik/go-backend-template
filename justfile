@@ -11,6 +11,7 @@ doctor: _tools
     docker compose version
     jq --version
     yq --version
+    @pin=$(yq -p=toml -o=yaml '.tools.go' mise.toml); grep -Fq " golang:$pin-" build/Dockerfile || { echo "Align the Go versions in mise.toml and build/Dockerfile." >&2; exit 1; }
 
 new-project module name destination:
     @bash dev/new-project.sh "$1" "$2" "$3"

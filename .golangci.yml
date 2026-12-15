@@ -37,6 +37,24 @@ linters:
               desc: The platform must not import services
             - pkg: example.com/shop/internal/gen/
               desc: The platform must not import application protocols
+        transports:
+          files:
+            - '**/services/*/internal/httpapi/*.go'
+            - '**/services/*/internal/httpapi/**/*.go'
+            - '**/services/*/internal/grpcserver/*.go'
+            - '**/services/*/internal/grpcserver/**/*.go'
+            - '!$test'
+          deny:
+            - pkg: github.com/jackc/pgx
+              desc: Inject a domain operation instead of using pgx in a transport
+            - pkg: database/sql
+              desc: Keep SQL in the storage adapter
+            - pkg: example.com/shop/internal/platform/pg
+              desc: Keep pool wiring in app
+            - pkg: example.com/shop/services/orders/internal/postgres
+              desc: Call the Orders operation
+            - pkg: example.com/shop/services/catalog/internal/postgres
+              desc: Call the Catalog operation
     govet:
       enable:
         - nilness

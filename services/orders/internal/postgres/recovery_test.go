@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgproto3"
 
 	"example.com/shop/internal/platform/pgtest"
@@ -27,6 +28,52 @@ func (f *lostCommitReply) TraceQueryStart(ctx context.Context, _ *pgx.Conn, q pg
 }
 
 func (*lostCommitReply) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+type beforeCommit struct{ abort bool }
+
+func (f beforeCommit) TraceQueryStart(ctx context.Context, conn *pgx.Conn, q pgx.TraceQueryStartData) context.Context {
+	if q.SQL != "commit" {
+		return ctx
+	}
+	if f.abort {
+		_, _ = conn.Exec(ctx, "SELECT 1 / 0")
+		return ctx
+	}
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	return canceled
+}
+
+func (beforeCommit) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+func TestKnownCommitFailures(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		abort bool
+		want  error
+	}{
+		{"canceled before dispatch", false, context.Canceled},
+		{"server rolled back", true, pgx.ErrTxCommitRollback},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := pgtest.Context(t)
+			config := pgtest.Config(t, "ORDERS_DATABASE_URL")
+			config.ConnConfig.Tracer = beforeCommit{abort: tc.abort}
+			repo := postgres.New(pgtest.OpenPool(t, ctx, config))
+			key, input, item := fixture()
+			got, err := repo.InsertOrLoad(ctx, key, input, item)
+			if got != (orders.StoredDraft{}) || !errors.Is(err, tc.want) || errors.Is(err, orders.ErrOutcomeUnknown) {
+				t.Fatalf("expected a known failure without a draft, got %T", err)
+			}
+			if !tc.abort && !pgconn.SafeToRetry(err) {
+				t.Fatal("cancellation did not precede commit dispatch")
+			}
+			if _, found, err := repo.Find(ctx, key); found || err != nil {
+				t.Fatal("expected a confirmed miss after the failed commit")
+			}
+		})
+	}
+}
 
 type replyReader struct {
 	io.Reader
