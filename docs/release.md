@@ -25,7 +25,7 @@ On a push to `main`, CI compares schemas with the pre-push commit. Each push has
 
 ### Checking stored data and rollback
 
-The matrix rejects edits and deletions of existing SQL migrations relative to the supplied base. The only historical exception is the exact pair of Git blobs for the removed comment in Orders migration 1 between v1.0.0 and v1.1.0. Keep published migration archives immutable.
+Both `just contracts <base>` and standalone `just matrix <base>` reject edits and deletions of existing SQL migrations relative to the supplied base. This covers pushes through `just verify <base>` even when the matrix is skipped. The only historical exception is the exact pair of Git blobs for the removed comment in Orders migration 1 between v1.0.0 and v1.1.0. Keep published migration archives immutable.
 
 The old processes create a draft with a mixed-case key before the first candidate migration. Each owner upgrades separately while the old processes still run. The matrix checks the original response bytes and stored values after each step and after refreshing the fixture. It also tracks drafts created by the upgraded Orders with old Catalog and by both upgraded services. After rollback, every tracked key must replay and reject a conflicting request with Catalog offline.
 
@@ -55,6 +55,10 @@ Run `just images` and `just matrix v1.0.0` with **`CHECK_TITLE_UPGRADE` unset**.
 Use `CHECK_TITLE_UPGRADE=1 just matrix <base>` only for historical binaries where neither service supported the field. For a fresh draft of `p1`, that check expects `Tea` with either historical binary and `Tea 100 g` with both new binaries.
 
 ### Verifying the evidence
+
+Buildx records a local ID per command under `bin/.images/`. Smoke, vulnerability scans, the candidate matrix and evidence use that ID and reject a moved tag. Run `just images` before using this workflow for the first time or after changing `IMAGE_PREFIX`. The source matrix also uses the exact IDs produced by its two baseline builds.
+
+After extracting a checks archive, run `shasum -a 256 -c *-migrations.sha256` in the directory containing the migration archives. Older sidecars include `bin/evidence/` in their paths. Extract those bundles into `bin/evidence/` and verify from its parent repository root.
 
 `just smoke` clears previous image receipts. The shop stack and [service scenarios](add-service.md#required-image-scenario) record the local image IDs they exercised. `just evidence` requires a matching receipt and checks each image's `org.opencontainers.image.revision` label against the clean checkout's SHA. Rebuild and repeat smoke after changing commits or building from a dirty tree. Keep `source-sha`, `source-tree`, the Go version, image IDs and platforms, CycloneDX SBOMs and any migration archives and SHA-256 checksums. Archives come from that commit only for services with migrations.
 
