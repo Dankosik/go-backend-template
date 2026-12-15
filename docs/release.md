@@ -27,7 +27,24 @@ The matrix rejects edits and deletions of existing SQL migrations relative to th
 
 The old processes create a draft with a mixed-case key before the first candidate migration. Each owner upgrades separately while the old processes still run. The matrix checks the original response bytes and stored values after each step and after refreshing the fixture. It also tracks drafts created by the upgraded Orders with old Catalog and by both upgraded services. After rollback, every tracked key must replay and reject a conflicting request with Catalog offline.
 
-The baseline here represents one source revision. Before release, also rehearse the actual supported digests and database revisions of each neighbor, including concurrently running instances during a rolling update.
+Both Orders versions read the original result. On a fresh key the test holds a PostgreSQL lock until it sees two blocked writers. Both must return the same response and exactly one saved row. After the candidate stops the original instance must still serve both keys. The rest of the matrix also checks conflicts and replays after stopping Catalog.
+
+### Rehearse exact shop images
+
+Use `just rehearse plan.json` to supply independent baselines instead of rebuilding both neighbors from one commit. Use only reviewed source revisions and trusted images. Preload each repository digest on the target platform. This command never pushes or pulls the service images. It runs the shop in disposable Compose with synthetic credentials and mTLS. Each passing run saves the plan in a fresh directory under `bin/.rehearsals/` and prints the path. Save this file with the logs, verified provenance, SBOMs and matching configuration records.
+
+The JSON object has `old` and `new` members, each with a `catalog` and an `orders` entry. Old entries describe the rollback pair. Repeat an entry when that service stays unchanged. Each entry supplies these fields.
+
+| Field | Value |
+|---|---|
+| `image` | Full canonical repository digest, for example `registry.example.org/shop/orders@sha256:…`. |
+| `revision` | Full Git SHA matching the image revision label. Keep these commits available locally. |
+| `platform` | OS and architecture, for example `linux/amd64`. |
+| `configuration` | Public identifier of the separately retained configuration. This records intent. The exercise always uses the test settings in `dev/test.yaml`. |
+| `schema` | Positive numeric Goose revision after applying all migrations from this commit. |
+| `migrations` | SHA-256 hex string from the service's Git tar archive in build evidence. |
+
+The runner checks each local digest, revision label and platform, pins the resolved image ID, verifies migration archives before applying them, then checks the actual database revisions. It rejects edits to published migrations. The four entries identify the tested neighbors. Repeat for other supported neighbors. This exercise cannot authenticate image provenance or reproduce deployment settings. Supply production verification separately.
 
 ### Upgrading from v1.0.0
 

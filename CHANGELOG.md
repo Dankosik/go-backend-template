@@ -4,6 +4,8 @@ Template tags identify source snapshots. Track deployed service versions separat
 
 ## Unreleased
 
+- The version matrix holds both Orders versions at the same insert and checks the winning record through rollback. Use `just rehearse <plan.json>` with four locally available registry digests to test independent release baselines.
+
 - Add independently built commands under `services/<owner>/cmd/<binary>`. Each extra command needs its own image scenario. Existing primary names and service migrations stay unchanged.
 
 - `just check` enforces service ownership and adapter boundaries using the current module path in both the full template and generated projects.
