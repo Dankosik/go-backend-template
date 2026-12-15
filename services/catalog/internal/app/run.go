@@ -54,7 +54,7 @@ func Run(ctx context.Context) (err error) {
 		grpc.MaxRecvMsgSize(64 << 10), grpc.MaxSendMsgSize(grpcserver.MaxResponseBytes),
 		grpc.MaxHeaderListSize(16 << 10), grpc.ConnectionTimeout(2 * time.Second),
 		grpc.StatsHandler(otelgrpc.NewServerHandler()),
-		grpc.UnaryInterceptor(limitRPC),
+		grpc.ChainUnaryInterceptor(guardUnary(c.MaxInFlight), limitRPC),
 	}
 	if c.transport != nil {
 		opts = append(opts, grpc.Creds(c.transport))
@@ -76,14 +76,29 @@ func Run(ctx context.Context) (err error) {
 	return listeners.Serve(ctx)
 }
 
-func limitRPC(ctx context.Context, req any, _ *grpc.UnaryServerInfo, next grpc.UnaryHandler) (reply any, err error) {
+func guardUnary(maxInFlight int) grpc.UnaryServerInterceptor {
+	slots := make(chan struct{}, maxInFlight)
+	return func(ctx context.Context, req any, _ *grpc.UnaryServerInfo, next grpc.UnaryHandler) (reply any, err error) {
+		if maxInFlight > 0 {
+			select {
+			case slots <- struct{}{}:
+				defer func() { <-slots }()
+			default:
+				return nil, status.Error(codes.ResourceExhausted, "catalog overloaded")
+			}
+		}
+		defer func() {
+			if recover() != nil {
+				slog.ErrorContext(ctx, "RPC handler panicked")
+				reply, err = nil, status.Error(codes.Internal, "internal error")
+			}
+		}()
+		return next(ctx, req)
+	}
+}
+
+func limitRPC(ctx context.Context, req any, _ *grpc.UnaryServerInfo, next grpc.UnaryHandler) (any, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	defer func() {
-		if recover() != nil {
-			slog.ErrorContext(ctx, "rpc panic")
-			reply, err = nil, status.Error(codes.Internal, "internal error")
-		}
-	}()
 	return next(ctx, req)
 }

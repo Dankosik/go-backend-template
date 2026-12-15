@@ -2,6 +2,7 @@ package httpapi_test
 
 import (
 	"context"
+	"encoding/json"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -9,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"example.com/shop/internal/platform/server"
 	"example.com/shop/services/orders/internal/httpapi"
 	"example.com/shop/services/orders/internal/orders"
 )
@@ -38,8 +40,17 @@ func TestPanicBeforeResponse(t *testing.T) {
 				return canary, nil
 			}, time.Second)
 			w := httptest.NewRecorder()
-			h.ServeHTTP(w, request(validBody))
-			checkSafeProblem(t, w, logs, 500, "internal_error", canary)
+			server.GuardHTTP(h, 0, httpapi.GuardError).ServeHTTP(w, request(validBody))
+			checkProblem(t, w, 500, "internal_error")
+			var event struct{ Msg, Level string }
+			if err := json.Unmarshal(logs.Bytes(), &event); err != nil || event.Msg == "" || event.Level != "ERROR" {
+				t.Fatalf("expected one error event, got %s", logs)
+			}
+			for _, out := range []string{logs.String(), w.Body.String()} {
+				if strings.Contains(out, canary) || strings.Contains(out, "goroutine ") {
+					t.Fatal("sensitive panic information exposed")
+				}
+			}
 			if checks != 1 || calls != tc.wantCalls {
 				t.Fatalf("checks=%d calls=%d", checks, calls)
 			}
@@ -57,7 +68,7 @@ func requireAbort(t *testing.T, h http.Handler, w http.ResponseWriter) {
 			t.Errorf("expected http.ErrAbortHandler, got %T", got)
 		}
 	}()
-	h.ServeHTTP(w, request(validBody))
+	server.GuardHTTP(h, 0, httpapi.GuardError).ServeHTTP(w, request(validBody))
 }
 
 func TestPreserveAbortHandler(t *testing.T) {

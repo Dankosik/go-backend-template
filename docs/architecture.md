@@ -29,7 +29,7 @@ A worker can use `server.ListenAdmin(startup, cfg.AdminAddr, check)` and the sam
 
 ## How `POST /orders` works
 
-1. The HTTP adapter calls `AuthorizeCreateOrReplay` under the request deadline on every attempt. Only the returned buyer ID can scope the key. [The app](../services/orders/internal/app/run.go) supplies a synthetic buyer in the local demo. A product must [verify the caller and current permissions](../SECURITY.md) before enabling real traffic.
+1. For each admitted request, the HTTP adapter calls `AuthorizeCreateOrReplay` under the request deadline. Only the returned buyer ID can scope the key. [The app](../services/orders/internal/app/run.go) supplies a synthetic buyer in the local demo. A product must [verify the caller and current permissions](../SECURITY.md) before enabling real traffic.
 2. Orders looks up the draft by `(buyer_id, request_key)`. Matching input returns the stored snapshot without an RPC. Different input for the same key returns a conflict.
 3. On a miss, Orders calls Catalog **before** opening a write transaction. The adapter validates the snapshot. The business operation compares the price and currency to the buyer's expectations.
 4. Orders stores the draft and accepted input. PostgreSQL enforces key uniqueness. If another insert wins, Orders reads the committed row, checks the input and returns that result or a conflict. Drafts neither reserve stock nor initiate payment.

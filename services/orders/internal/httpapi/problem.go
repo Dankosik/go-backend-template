@@ -11,44 +11,21 @@ import (
 	"example.com/shop/services/orders/internal/orders"
 )
 
-type response struct {
-	http.ResponseWriter
-	started bool
-}
+const internalErrorDetail = "The request could not be completed."
 
-func (w *response) Unwrap() http.ResponseWriter { return w.ResponseWriter }
-
-func (w *response) WriteHeader(status int) {
-	w.started = true
-	w.ResponseWriter.WriteHeader(status)
-}
-
-func (w *response) Write(b []byte) (int, error) {
-	w.started = true
-	return w.ResponseWriter.Write(b)
-}
-
-func (w *response) recoverPanic(ctx context.Context) {
-	switch recover() {
-	case nil:
-		return
-	case http.ErrAbortHandler:
-		panic(http.ErrAbortHandler)
-	}
+func GuardError(w http.ResponseWriter, r *http.Request, status int) {
 	defer func() {
 		if recover() != nil {
 			panic(http.ErrAbortHandler)
 		}
 	}()
-	if w.started {
-		slog.ErrorContext(ctx, "response aborted")
-		panic(http.ErrAbortHandler)
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if status == http.StatusServiceUnavailable {
+		problem(r.Context(), w, status, "overloaded", "The service is busy. Retry later.")
+		return
 	}
-	internalError(ctx, w)
-}
-
-func internalError(ctx context.Context, w http.ResponseWriter) {
-	problem(ctx, w, 500, "internal_error", "The request could not be completed.")
+	writeProblem(w, http.StatusInternalServerError, "internal_error", internalErrorDetail)
 }
 
 func invalidRequest(ctx context.Context, w http.ResponseWriter) {
@@ -80,13 +57,11 @@ func serviceError(ctx context.Context, w http.ResponseWriter, err error) {
 	case errors.Is(err, context.Canceled):
 		problem(ctx, w, 503, "request_canceled", "The operation was canceled.")
 	default:
-		internalError(ctx, w)
+		problem(ctx, w, 500, "internal_error", internalErrorDetail)
 	}
 }
 
 func problem(ctx context.Context, w http.ResponseWriter, status int, code, detail string) {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(status)
 	level := slog.LevelInfo
 	if status == http.StatusInternalServerError {
 		level = slog.LevelError
@@ -94,6 +69,12 @@ func problem(ctx context.Context, w http.ResponseWriter, status int, code, detai
 		level = slog.LevelWarn
 	}
 	slog.Log(ctx, level, code, "status", status)
+	writeProblem(w, status, code, detail)
+}
+
+func writeProblem(w http.ResponseWriter, status int, code, detail string) {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(status)
 	_ = json.MarshalWrite(w, struct {
 		Type   string `json:"type"`
 		Title  string `json:"title"`

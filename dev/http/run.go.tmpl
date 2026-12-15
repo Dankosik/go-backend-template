@@ -26,7 +26,8 @@ func Run(ctx context.Context) error {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /validate", validate)
 	startup, cancel := context.WithTimeout(ctx, cfg.StartupTimeout)
-	listeners, err := server.Listen(startup, addr, cfg.AdminAddr, server.NewHTTP(mux, 2*time.Second), context.Context.Err)
+	handler := server.GuardHTTP(mux, cfg.MaxInFlight, nil)
+	listeners, err := server.Listen(startup, addr, cfg.AdminAddr, server.NewHTTP(handler, 2*time.Second), context.Context.Err)
 	cancel()
 	if err != nil {
 		return err

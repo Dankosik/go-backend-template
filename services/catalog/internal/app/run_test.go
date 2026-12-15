@@ -48,18 +48,19 @@ func TestLimitRPCPreservesDeadlineAndResult(t *testing.T) {
 	}
 }
 
-func TestLimitRPCContainsPanic(t *testing.T) {
+func TestGuardUnaryRedactsPanic(t *testing.T) {
 	var logs bytes.Buffer
 	defer log.SetFlags(log.Flags())
 	defer log.SetOutput(log.Writer())
 	defer slog.SetDefault(slog.Default())
 	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelError})))
 	var message string
+	guard := guardUnary(0)
 	for _, canary := range []string{"PRIVATE-CANARY", "SECOND-SECRET"} {
 		logs.Reset()
 		calls := 0
 		info := &grpc.UnaryServerInfo{FullMethod: "/catalog/" + canary}
-		reply, err := limitRPC(t.Context(), canary+"-request", info, func(context.Context, any) (any, error) {
+		reply, err := guard(t.Context(), canary+"-request", info, func(context.Context, any) (any, error) {
 			calls++
 			panic(canary + "-panic")
 		})

@@ -10,7 +10,7 @@ Idempotency-Key: demo-order-001
 {"product_id":"p1","expected_price_minor":1250,"currency":"RUB"}
 ```
 
-The local profile uses one server-selected buyer. Neither headers nor query parameters can select a different buyer. A `buyer_id` body field is rejected. Orders checks access for each `POST /orders` before validating the key or reading the body, even if a draft already exists. The local demo always grants access to the same synthetic buyer. Before serving real users, [authenticate and authorize](../../SECURITY.md) every attempt.
+The local profile uses one server-selected buyer. Neither headers nor query parameters can select a different buyer. A `buyer_id` body field is rejected. Orders checks access for each admitted `POST /orders` before validating the key or reading the body, even if a draft already exists. The local demo always grants access to the same synthetic buyer. Before serving real users, [authenticate and authorize](../../SECURITY.md) every attempt.
 
 ## Request
 
@@ -56,6 +56,7 @@ Errors use [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) `application/probl
 | 502 | `invalid_catalog_reply` | Invalid product snapshot. Insertion was not attempted. |
 | 503 | `authorization_unavailable` | Orders could not establish access. No draft lookup or write was attempted. |
 | 503 | `catalog_unavailable` | The lookup failed before insertion. |
+| 503 | `overloaded` | The public handler limit was reached before this attempt entered Orders. Retry later using the same key and input. |
 | 503 | `request_canceled` | Work was canceled. A disconnected client may not receive a response. |
 | 503 | `outcome_unknown` | Storage did not confirm the commit. The draft may already exist. |
 | 504 | `deadline_exceeded` | The operation exceeded its time budget. |

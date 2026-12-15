@@ -29,17 +29,15 @@ func New(svc Creator, authorize AuthorizeCreateOrReplay, timeout time.Duration) 
 	if svc == nil || authorize == nil || timeout <= 0 {
 		panic("httpapi: invalid orders handler configuration")
 	}
-	return http.HandlerFunc(func(raw http.ResponseWriter, r *http.Request) {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), timeout)
 		defer cancel()
-		w := &response{ResponseWriter: raw}
-		defer w.recoverPanic(ctx)
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 
 		release, err := boundRead(ctx, w, r.Body)
 		if err != nil {
-			internalError(ctx, w)
+			problem(ctx, w, 500, "internal_error", internalErrorDetail)
 			return
 		}
 		defer release()
@@ -85,7 +83,7 @@ func New(svc Creator, authorize AuthorizeCreateOrReplay, timeout time.Duration) 
 			bodyTooLarge(ctx, w)
 			return
 		}
-		data, err := io.ReadAll(http.MaxBytesReader(raw, r.Body, bodyLimit))
+		data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, bodyLimit))
 		if err != nil {
 			var tooLarge *http.MaxBytesError
 			switch {

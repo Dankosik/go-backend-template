@@ -38,7 +38,11 @@ func Run(ctx context.Context) (err error) {
 	defer func() {
 		err = errors.Join(err, server.Shutdown(c.ShutdownTimeout, drain, closeClient, observe.FlushStep(flush), closeDB))
 	}()
-	pool, err := pg.Open(startup, c.db.DatabaseURL, c.db.MaxConns)
+	open := pg.OpenVerified
+	if c.Local {
+		open = pg.Open
+	}
+	pool, err := open(startup, c.db.DatabaseURL, c.db.MaxConns)
 	if err != nil {
 		return errors.New("database startup failed")
 	}
@@ -66,6 +70,7 @@ func Run(ctx context.Context) (err error) {
 	repo := postgres.New(pool)
 	svc := orders.New(repo, lookup)
 	handler := httpapi.New(svc, localDemoBuyer, c.requestTimeout)
+	handler = server.GuardHTTP(handler, c.MaxInFlight, httpapi.GuardError)
 	api := server.NewHTTP(otelhttp.NewHandler(handler, "POST /orders"), c.requestTimeout)
 
 	listeners, err := server.Listen(startup, c.addr, c.AdminAddr, api, repo.Ready)
