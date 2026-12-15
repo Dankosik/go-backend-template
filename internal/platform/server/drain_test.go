@@ -74,7 +74,7 @@ func TestAdminStaysLiveThroughPublicDrain(t *testing.T) {
 			defer client.CloseIdleConnections()
 			probe := func(path string, want int) {
 				t.Helper()
-				res, err := client.Get("http://" + l.admin.Addr().String() + path)
+				res, err := client.Do(getRequest(t, ctx, "http://"+l.admin.Addr().String()+path))
 				if err != nil {
 					t.Fatal(err)
 				}

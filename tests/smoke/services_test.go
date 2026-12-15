@@ -46,7 +46,11 @@ func TestServices(t *testing.T) {
 	client := smokeClient(5 * time.Second)
 	for _, base := range []string{catalogAdmin, ordersAdmin} {
 		for _, path := range []string{"/livez", "/readyz"} {
-			res, err := client.Get(base + path)
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, base+path, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			res, err := client.Do(req)
 			if err != nil {
 				t.Fatal(err)
 			}
