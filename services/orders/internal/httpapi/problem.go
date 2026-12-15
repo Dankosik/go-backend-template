@@ -11,6 +11,16 @@ import (
 	"example.com/shop/services/orders/internal/orders"
 )
 
+func GuardError(w http.ResponseWriter, r *http.Request, status int) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if status == http.StatusServiceUnavailable {
+		problem(r.Context(), w, status, "overloaded", "The service is busy. Retry later.")
+		return
+	}
+	problem(r.Context(), w, http.StatusInternalServerError, "internal_error", "The request could not be completed.")
+}
+
 func invalidRequest(ctx context.Context, w http.ResponseWriter) {
 	problem(ctx, w, 400, "invalid_request", "Provide a valid idempotency key and order document.")
 }

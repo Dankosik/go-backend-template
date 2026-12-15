@@ -21,6 +21,7 @@ type Settings struct {
 	AdminAddr                       string
 	StartupTimeout, ShutdownTimeout time.Duration
 	ReadinessDrainDelay             time.Duration
+	MaxInFlight                     int
 }
 
 func Load(defaultAdmin string) (Settings, error) {
@@ -60,6 +61,13 @@ func Load(defaultAdmin string) (Settings, error) {
 		if err != nil || s.ReadinessDrainDelay < 0 || s.ReadinessDrainDelay >= s.ShutdownTimeout {
 			return s, errors.New("READINESS_DRAIN_DELAY must be nonnegative and shorter than SHUTDOWN_TIMEOUT")
 		}
+	}
+	if raw := os.Getenv("MAX_IN_FLIGHT"); raw != "" {
+		n, err := strconv.ParseUint(raw, 10, 32)
+		if err != nil || n == 0 || n > 1_000_000 {
+			return s, errors.New("MAX_IN_FLIGHT must be between 1 and 1000000")
+		}
+		s.MaxInFlight = int(n)
 	}
 	return s, nil
 }

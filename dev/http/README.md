@@ -4,4 +4,6 @@ Run `just run __SERVICE__`. The sample operation `GET /validate?name=Alice` retu
 
 Set `READINESS_DRAIN_DELAY` only if a load balancer needs time to stop routing requests after readiness drops. It defaults to zero and must be shorter than `SHUTDOWN_TIMEOUT` (10s by default).
 
+Set `MAX_IN_FLIGHT` to a positive decimal count up to 1000000 to limit concurrent public handlers. The default has no application limit. A full service returns HTTP 503. Probes remain independent.
+
 Replace the sample and update `smoke.sh` together. Set ownership, authentication, authorization, dependency budgets and rollback instructions before exposing traffic. The example uses no persistent data. To roll it back, restore the previous image and configuration.
