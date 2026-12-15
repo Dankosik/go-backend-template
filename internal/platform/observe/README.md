@@ -9,11 +9,26 @@
 
 Set `OTEL_EXPORTER_OTLP_ENDPOINT` to a trusted OTLP/HTTP base URL without credentials, query or fragment. Exporters append `/v1/traces` and `/v1/metrics` to the path. HTTPS is required outside local mode. Startup does not require a collector connection. Export failure alone does not affect readiness.
 
+## Collector identity and deadlines
+
+The application owns the HTTP clients so it can reject redirects, including 307 and 308. Both exporters use the endpoint passed to `Start`. Leave it empty to disable delivery and ignore exporter settings. For each field below a nonempty signal setting takes precedence over the shared value. For example, `OTEL_EXPORTER_OTLP_TRACES_TIMEOUT` overrides `OTEL_EXPORTER_OTLP_TIMEOUT` for traces only. Use `METRICS` for the other signal.
+
+| Shared setting | Meaning |
+|---|---|
+| `OTEL_EXPORTER_OTLP_CERTIFICATE` | PEM file with trusted collector roots. When absent, use the system trust store. |
+| `OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE` | PEM client certificate chain for mutual TLS. |
+| `OTEL_EXPORTER_OTLP_CLIENT_KEY` | Matching client key. Provide both client files together. |
+| `OTEL_EXPORTER_OTLP_TIMEOUT` | Decimal milliseconds per export, 1–300000. Default 2000. The remaining shutdown deadline still applies. |
+
+Use HTTPS when configuring any certificate or key. Invalid effective settings fail startup without including values in errors. Mount these files separately from service RPC credentials. Restart after rotation. An HTTPS forward proxy could request the collector client certificate during its own TLS handshake. Mutual TLS exports refuse that proxy route before dialing. Configure `NO_PROXY` for direct delivery or use an approved HTTP CONNECT proxy.
+
+Only enable export once per process. The SDK can read environment settings again during construction. To avoid recording certificate paths in its internal diagnostics, enabled export disables the SDK's internal logger process-wide. The separate error handler still reports a fixed warning. Exporters do not follow redirects or schedule retries.
+
 ## Data boundaries
 
 The logger preserves message text. Use fixed event names and keep request data and raw errors out of messages. Only top-level `status` (integer HTTP code 100–599) and `duration` (nonnegative `time.Duration`) are accepted from caller attributes. Other attributes and groups are dropped.
 
-Operators and developers control the service name, `SERVICE_VERSION`, instrumentation names and metadata. Use public values only. Exported OTLP resources contain only `service.name` and `service.version`. Extra fields from `OTEL_RESOURCE_ATTRIBUTES` are discarded.
+Operators and developers control the service name, `SERVICE_VERSION`, instrumentation names and metadata. Use public values only. Exported OTLP resources contain `service.name` and `service.version`. To distinguish running replicas, set a unique public `SERVICE_INSTANCE_ID` per instance (1–128 ASCII letters, digits, periods, underscores or hyphens). Only this setting adds `service.instance.id`. Extra fields from `OTEL_RESOURCE_ATTRIBUTES` are discarded.
 
 W3C Trace Context propagates between services, including `tracestate`. Baggage does not propagate. The exporter strips `tracestate` from OTLP spans. Decide separately which incoming context to accept and forward at trust boundaries. Sampling follows the parent's decision by default. Configure sampling through `OTEL_TRACES_SAMPLER` and `OTEL_TRACES_SAMPLER_ARG`.
 
