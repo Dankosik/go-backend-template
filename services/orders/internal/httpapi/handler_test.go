@@ -38,6 +38,10 @@ func request(body string) *http.Request {
 	return r
 }
 
+func grant(buyerID string) httpapi.AuthorizeCreateOrReplay {
+	return func(*http.Request) (string, error) { return buyerID, nil }
+}
+
 func noCreate(t *testing.T) createFunc {
 	t.Helper()
 	return func(context.Context, orders.RequestKey, orders.CreateInput) (orders.Draft, error) {
@@ -71,7 +75,17 @@ func TestCreate(t *testing.T) {
 	parent, cancel := context.WithTimeout(context.WithValue(t.Context(), marker{}, true), time.Minute)
 	defer cancel()
 	wantDeadline, _ := parent.Deadline()
-	calls := 0
+	checks, calls := 0, 0
+	authorize := func(r *http.Request) (string, error) {
+		checks++
+		if deadline, ok := r.Context().Deadline(); !ok || !deadline.Equal(wantDeadline) || r.Context().Value(marker{}) != true {
+			t.Error("authorization lost incoming deadline or request context")
+		}
+		if r.Pattern != "POST /orders" || r.Header.Get("Authorization") != "Bearer test" {
+			t.Error("authorization did not receive the routed request")
+		}
+		return "buyer-A", nil
+	}
 	h := httpapi.New(createFunc(func(ctx context.Context, key orders.RequestKey, in orders.CreateInput) (orders.Draft, error) {
 		calls++
 		if deadline, ok := ctx.Deadline(); !ok || !deadline.Equal(wantDeadline) || ctx.Value(marker{}) != true {
@@ -81,7 +95,7 @@ func TestCreate(t *testing.T) {
 			t.Fatalf("Create got %+v, %+v", key, in)
 		}
 		return orders.Draft{ID: "ord_a", Status: "draft", Item: orders.ItemSnapshot{ProductID: "p1", Title: "Tea", Currency: "RUB"}}, nil
-	}), "buyer-A", time.Hour)
+	}), authorize, time.Hour)
 	for _, encoding := range []string{"", "Identity"} {
 
 		r := request(validBody + strings.Repeat(" ", 16384-len(validBody))).WithContext(parent)
@@ -89,6 +103,7 @@ func TestCreate(t *testing.T) {
 		if encoding != "" {
 			r.Header.Set("Content-Encoding", encoding)
 		}
+		r.Header.Set("Authorization", "Bearer test")
 		r.Header.Set("X-Buyer-ID", "untrusted-header")
 		r.URL.RawQuery = "buyer_id=untrusted-query"
 		w := httptest.NewRecorder()
@@ -104,13 +119,13 @@ func TestCreate(t *testing.T) {
 			t.Errorf("unexpected draft: %s", w.Body)
 		}
 	}
-	if calls != 2 {
-		t.Fatalf("got %d Create calls for two requests; handler must not cache", calls)
+	if checks != 2 || calls != 2 {
+		t.Fatalf("got %d checks and %d Create calls for two requests", checks, calls)
 	}
 }
 
 func TestInvalidDocuments(t *testing.T) {
-	h := httpapi.New(noCreate(t), "buyer", time.Second)
+	h := httpapi.New(noCreate(t), grant("buyer"), time.Second)
 	for name, body := range map[string]string{
 		"missing_price":      `{"product_id":"p1","currency":"RUB"}`,
 		"missing_product":    `{"expected_price_minor":0,"currency":"RUB"}`,
@@ -144,7 +159,7 @@ func TestInvalidDocuments(t *testing.T) {
 }
 
 func TestKey(t *testing.T) {
-	h := httpapi.New(noCreate(t), "buyer", time.Second)
+	h := httpapi.New(noCreate(t), grant("buyer"), time.Second)
 	for name, values := range map[string][]string{
 		"missing":         nil,
 		"empty":           {""},
@@ -170,7 +185,7 @@ func TestKey(t *testing.T) {
 }
 
 func TestMediaType(t *testing.T) {
-	h := httpapi.New(noCreate(t), "buyer", time.Second)
+	h := httpapi.New(noCreate(t), grant("buyer"), time.Second)
 	for name, types := range map[string][]string{
 		"missing":    nil,
 		"text":       {"text/plain"},
@@ -195,7 +210,7 @@ func TestMediaType(t *testing.T) {
 }
 
 func TestSizeLimit(t *testing.T) {
-	h := httpapi.New(noCreate(t), "buyer", time.Second)
+	h := httpapi.New(noCreate(t), grant("buyer"), time.Second)
 	for _, n := range []int64{16385, -1} {
 		r := request(validBody + strings.Repeat(" ", 16385-len(validBody)))
 		r.ContentLength = n
@@ -206,7 +221,10 @@ func TestSizeLimit(t *testing.T) {
 }
 
 func TestMountedRoutes(t *testing.T) {
-	h := httpapi.New(noCreate(t), "buyer", time.Second)
+	h := httpapi.New(noCreate(t), func(*http.Request) (string, error) {
+		t.Error("unmatched route reached authorization")
+		return "", httpapi.ErrAccessDenied
+	}, time.Second)
 	for _, path := range []string{"GET /orders", "HEAD /orders", "POST /orders/", "POST /other", "POST /%6frders", "GET /livez"} {
 		t.Run(path, func(t *testing.T) {
 			method, target, _ := strings.Cut(path, " ")
@@ -220,6 +238,44 @@ func TestMountedRoutes(t *testing.T) {
 			}
 		})
 	}
+}
+
+func captureLogs(t *testing.T, level slog.Level) *bytes.Buffer {
+	t.Helper()
+	var logs bytes.Buffer
+	previous, writer, flags := slog.Default(), log.Writer(), log.Flags()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: level})))
+	t.Cleanup(func() {
+		slog.SetDefault(previous)
+		log.SetOutput(writer)
+		log.SetFlags(flags)
+	})
+	return &logs
+}
+
+func checkSafeProblem(t *testing.T, w *httptest.ResponseRecorder, logs *bytes.Buffer, status int, code, canary string) string {
+	t.Helper()
+	detail := checkProblem(t, w, status, code)
+	var event struct {
+		Msg, Level string
+		Status     int
+	}
+	level := "INFO"
+	switch status {
+	case 500:
+		level = "ERROR"
+	case 502, 503, 504:
+		level = "WARN"
+	}
+	if err := json.Unmarshal(logs.Bytes(), &event); err != nil || event.Msg != code || event.Status != status || event.Level != level {
+		t.Fatalf("expected one %s %q event with status %d, got %s", level, code, status, logs)
+	}
+	for _, out := range []string{logs.String(), w.Body.String(), fmt.Sprint(w.Header())} {
+		if strings.Contains(out, canary) || strings.Contains(out, "goroutine ") {
+			t.Fatal("sensitive response or log")
+		}
+	}
+	return detail
 }
 
 func TestServiceErrors(t *testing.T) {
@@ -241,30 +297,19 @@ func TestServiceErrors(t *testing.T) {
 	} {
 		t.Run(tc.code, func(t *testing.T) {
 			const canary = "PRIVATE-CANARY"
-			var logs bytes.Buffer
-			defer log.SetFlags(log.Flags())
-			defer log.SetOutput(log.Writer())
-			defer slog.SetDefault(slog.Default())
-			slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+			logs := captureLogs(t, slog.LevelInfo)
 			calls := 0
 			h := httpapi.New(createFunc(func(context.Context, orders.RequestKey, orders.CreateInput) (orders.Draft, error) {
 				calls++
 				return orders.Draft{ID: canary}, fmt.Errorf("%s: %w", canary, tc.err)
-			}), canary+"-buyer", time.Second)
+			}), grant(canary+"-buyer"), time.Second)
 			w := httptest.NewRecorder()
 			r := request(strings.Replace(validBody, "p1", canary+"-product", 1))
 			r.Header.Set("Idempotency-Key", canary+"-key")
 			h.ServeHTTP(w, r)
-			detail := checkProblem(t, w, tc.status, tc.code)
-			var event struct {
-				Msg    string
-				Status int
-			}
-			if err := json.Unmarshal(logs.Bytes(), &event); err != nil || event.Msg != tc.code || event.Status != tc.status || strings.Contains(logs.String(), canary) {
-				t.Fatalf("expected one safe %q event with status %d, got %s", tc.code, tc.status, &logs)
-			}
-			if calls != 1 || strings.Contains(w.Body.String(), canary) {
-				t.Fatalf("unexpected calls=%d or sensitive response: %s", calls, w.Body)
+			detail := checkSafeProblem(t, w, logs, tc.status, tc.code, canary)
+			if calls != 1 {
+				t.Fatalf("unexpected calls=%d", calls)
 			}
 			if tc.code == "outcome_unknown" && !strings.Contains(detail, "same Idempotency-Key") {
 				t.Errorf("missing same-key recovery: %s", detail)
@@ -275,15 +320,15 @@ func TestServiceErrors(t *testing.T) {
 
 func TestInvalidConfigurationCannotMount(t *testing.T) {
 	for _, tc := range []struct {
-		name    string
-		svc     httpapi.Creator
-		buyer   string
-		timeout time.Duration
+		name      string
+		svc       httpapi.Creator
+		authorize httpapi.AuthorizeCreateOrReplay
+		timeout   time.Duration
 	}{
-		{"missing service", nil, "buyer", time.Second},
-		{"blank buyer", noCreate(t), "  ", time.Second},
-		{"zero timeout", noCreate(t), "buyer", 0},
-		{"negative timeout", noCreate(t), "buyer", -time.Second},
+		{"missing service", nil, grant("buyer"), time.Second},
+		{"missing authorization", noCreate(t), nil, time.Second},
+		{"zero timeout", noCreate(t), grant("buyer"), 0},
+		{"negative timeout", noCreate(t), grant("buyer"), -time.Second},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			defer func() {
@@ -291,13 +336,13 @@ func TestInvalidConfigurationCannotMount(t *testing.T) {
 					t.Error("mounted a route with invalid configuration")
 				}
 			}()
-			_ = httpapi.New(tc.svc, tc.buyer, tc.timeout)
+			_ = httpapi.New(tc.svc, tc.authorize, tc.timeout)
 		})
 	}
 }
 
 func TestSlowBodyOverHTTP(t *testing.T) {
-	s := httptest.NewServer(httpapi.New(noCreate(t), "buyer", 75*time.Millisecond))
+	s := httptest.NewServer(httpapi.New(noCreate(t), grant("buyer"), 75*time.Millisecond))
 	defer s.Close()
 	conn, err := net.DialTimeout("tcp", s.Listener.Addr().String(), time.Second)
 	if err != nil {
@@ -340,7 +385,7 @@ func TestLostReplyDoesNotRepeatCreate(t *testing.T) {
 			t.Errorf("price lost precision: %d", in.ExpectedPriceMinor)
 		}
 		return orders.Draft{ID: "ord_existing", Status: "draft"}, nil
-	}), "buyer", time.Second)
+	}), grant("buyer"), time.Second)
 	w := &brokenReply{ResponseRecorder: httptest.NewRecorder()}
 	h.ServeHTTP(w, request(strings.Replace(validBody, "0", "9223372036854775807", 1)))
 	if calls != 1 || w.Code != 201 || w.writes != 1 {
@@ -355,7 +400,7 @@ func TestBodyDeadlineWithoutSocket(t *testing.T) {
 		defer func() { _ = writer.Close() }()
 		r.Body, r.ContentLength = reader, -1
 		w := httptest.NewRecorder()
-		httpapi.New(noCreate(t), "buyer", time.Second).ServeHTTP(w, r)
+		httpapi.New(noCreate(t), grant("buyer"), time.Second).ServeHTTP(w, r)
 		checkProblem(t, w, 408, "request_timeout")
 	})
 }

@@ -2,6 +2,12 @@
 
 Template tags identify source snapshots. Track deployed service versions separately.
 
+## Unreleased
+
+- Orders now asks for an authorized buyer on each create or replay. Update internal `httpapi.New` callers to pass an access function. The local demo still uses `demo-buyer` and refuses production startup.
+- Orders uses the shared HTTP guard to log panics once and abort interrupted problem responses. Tests cover Catalog and Orders recovery without exposing panic details. No database or protobuf migration is required.
+- The full template checks server and telemetry test suites for leaked goroutines and verifies the default filter for new metrics. See [choosing dependencies](docs/stack.md) for adoption criteria and compatibility checks.
+
 ## 1.3.0 · 2026-12-15
 
 - OTLP/HTTP supports private roots, client certificates, per-signal deadlines and a trusted optional instance ID. Redirects remain disabled. Review [collector settings](internal/platform/observe/README.md) before upgrading. Invalid effective settings now fail startup.

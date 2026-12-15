@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/http"
 	"os"
 
 	catalogv1 "example.com/shop/internal/gen/go/shop/catalog/v1"
@@ -68,7 +69,7 @@ func Run(ctx context.Context) (err error) {
 	lookup := catalogclient.New(catalogv1.NewCatalogServiceClient(conn), c.catalogTimeout)
 	repo := postgres.New(pool)
 	svc := orders.New(repo, lookup)
-	handler := httpapi.New(svc, "demo-buyer", c.requestTimeout)
+	handler := httpapi.New(svc, localDemoBuyer, c.requestTimeout)
 	handler = server.GuardHTTP(handler, c.MaxInFlight, httpapi.GuardError)
 	api := server.NewHTTP(otelhttp.NewHandler(handler, "POST /orders"), c.requestTimeout)
 
@@ -79,4 +80,8 @@ func Run(ctx context.Context) (err error) {
 	drain = listeners.DrainStep(c.ReadinessDrainDelay)
 	cancel()
 	return listeners.Serve(ctx)
+}
+
+func localDemoBuyer(*http.Request) (string, error) {
+	return "demo-buyer", nil
 }

@@ -19,21 +19,25 @@ type Creator interface {
 	Create(context.Context, orders.RequestKey, orders.CreateInput) (orders.Draft, error)
 }
 
+type AuthorizeCreateOrReplay func(*http.Request) (buyerID string, err error)
+
+var ErrAccessDenied = errors.New("order access denied")
+
 const bodyLimit = 16 << 10
 
-func New(svc Creator, buyerID string, timeout time.Duration) http.Handler {
-	if svc == nil || !orders.ValidRequestToken(buyerID) || timeout <= 0 {
+func New(svc Creator, authorize AuthorizeCreateOrReplay, timeout time.Duration) http.Handler {
+	if svc == nil || authorize == nil || timeout <= 0 {
 		panic("httpapi: invalid orders handler configuration")
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("X-Content-Type-Options", "nosniff")
 		ctx, cancel := context.WithTimeout(r.Context(), timeout)
 		defer cancel()
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
 
 		release, err := boundRead(ctx, w, r.Body)
 		if err != nil {
-			problem(ctx, w, 500, "internal_error", "The request could not be completed.")
+			problem(ctx, w, 500, "internal_error", internalErrorDetail)
 			return
 		}
 		defer release()
@@ -47,6 +51,24 @@ func New(svc Creator, buyerID string, timeout time.Duration) http.Handler {
 			return
 		}
 		r.Pattern = "POST /orders"
+
+		if err := ctx.Err(); err != nil {
+			serviceError(ctx, w, err)
+			return
+		}
+		buyerID, err := authorize(r.WithContext(ctx))
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			serviceError(ctx, w, ctxErr)
+			return
+		}
+		if errors.Is(err, ErrAccessDenied) {
+			problem(ctx, w, 403, "forbidden", "You cannot create or replay this order.")
+			return
+		}
+		if err != nil || !orders.ValidRequestToken(buyerID) {
+			problem(ctx, w, 503, "authorization_unavailable", "Order access could not be verified.")
+			return
+		}
 
 		keys := r.Header.Values("Idempotency-Key")
 		if len(keys) != 1 || !orders.ValidRequestToken(keys[0]) {

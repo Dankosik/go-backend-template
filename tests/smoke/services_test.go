@@ -94,6 +94,8 @@ func post(ctx context.Context, client *http.Client, base, key, body string) repl
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Idempotency-Key", key)
+	req.Header.Set("X-Buyer-ID", "untrusted-header-"+rand.Text())
+	req.URL.RawQuery = "buyer_id=untrusted-query-" + rand.Text()
 	res, err := client.Do(req)
 	if err != nil {
 		return reply{err: err}

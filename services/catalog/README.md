@@ -8,6 +8,8 @@ The ID matches the request. The nonnegative price is present even when zero and 
 
 An invalid required field or a response that still exceeds the limit without the display title produces `DATA_LOSS` and the event `invalid_catalog_product`. Correct the source record. Validate new products at publication as well. A healthy database probe cannot establish the validity of every row.
 
+If a unary handler panics, the RPC interceptor returns `INTERNAL` without the panic value or stack. Orders treats the failed read as `503 catalog_unavailable`. Check the Catalog logs for the corresponding trace ID. The interceptor covers only the handler goroutine.
+
 Run `just up`, `just migrate catalog`, `just seed` and `just run catalog`. The `catalog_app` role has SELECT on `public.products` in the catalog database. A separate `catalog_migrator` role performs DDL. Since v1.0.0, Catalog has required revision 2 with `display_title`. At startup and on `/readyz`, Catalog checks column access with `LIMIT 0`.
 
 The defaults are `GRPC_ADDR=127.0.0.1:9090` and `ADMIN_ADDR=127.0.0.1:8081`. RPC handling has a two-second budget and a 64 KiB message limit. With `APP_ENV=production`, Catalog requires verified TLS for every PostgreSQL target, including fallbacks, mTLS for gRPC and HTTPS for enabled OTLP export.

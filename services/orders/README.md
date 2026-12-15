@@ -6,7 +6,9 @@ Follow the [root quickstart](../../README.md). A new draft needs Catalog. A conf
 
 The defaults are `HTTP_ADDR=127.0.0.1:8080`, `ADMIN_ADDR=127.0.0.1:8082` and `CATALOG_TARGET=127.0.0.1:9090`. Supply a host and port for Catalog. The request budget (`REQUEST_TIMEOUT=2s`) must exceed the RPC budget (`CATALOG_TIMEOUT=500ms`). The client reserves half the remaining request time, up to 100 ms, for persistence. See [shared settings](../catalog/README.md).
 
-With mTLS, Orders verifies the Catalog server certificate against the host in `CATALOG_TARGET`. Local HTTP requests share one synthetic buyer, `demo-buyer`. Orders only starts under `APP_ENV=local`. In your product, authenticate the buyer and authorize every call, including replays.
+With mTLS, Orders verifies the Catalog server certificate against the host in `CATALOG_TARGET`. Local HTTP requests share one synthetic buyer, `demo-buyer`. Orders only starts under `APP_ENV=local`.
+
+For a product, replace [`localDemoBuyer`](internal/app/run.go) with an [`AuthorizeCreateOrReplay`](internal/httpapi/handler.go) function. Use the supplied request context for credential and permission checks. Leave the body and request fields untouched. Return a valid internal buyer ID and a nil error only after checking current access, including on replay. Return `httpapi.ErrAccessDenied` for refusal. Other failures and unusable IDs fail closed with `503 authorization_unavailable`. [Choose a credential profile](../../docs/stack.md#identity-and-access) and meet the [real-traffic requirements](../../SECURITY.md) before changing the startup guard.
 
 ## Readiness and writes
 

@@ -11,14 +11,21 @@ import (
 	"example.com/shop/services/orders/internal/orders"
 )
 
+const internalErrorDetail = "The request could not be completed."
+
 func GuardError(w http.ResponseWriter, r *http.Request, status int) {
+	defer func() {
+		if recover() != nil {
+			panic(http.ErrAbortHandler)
+		}
+	}()
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	if status == http.StatusServiceUnavailable {
 		problem(r.Context(), w, status, "overloaded", "The service is busy. Retry later.")
 		return
 	}
-	problem(r.Context(), w, http.StatusInternalServerError, "internal_error", "The request could not be completed.")
+	writeProblem(w, http.StatusInternalServerError, "internal_error", internalErrorDetail)
 }
 
 func invalidRequest(ctx context.Context, w http.ResponseWriter) {
@@ -50,18 +57,24 @@ func serviceError(ctx context.Context, w http.ResponseWriter, err error) {
 	case errors.Is(err, context.Canceled):
 		problem(ctx, w, 503, "request_canceled", "The operation was canceled.")
 	default:
-		problem(ctx, w, 500, "internal_error", "The request could not be completed.")
+		problem(ctx, w, 500, "internal_error", internalErrorDetail)
 	}
 }
 
 func problem(ctx context.Context, w http.ResponseWriter, status int, code, detail string) {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(status)
 	level := slog.LevelInfo
-	if status >= 500 {
+	if status == http.StatusInternalServerError {
+		level = slog.LevelError
+	} else if status >= 500 {
 		level = slog.LevelWarn
 	}
 	slog.Log(ctx, level, code, "status", status)
+	writeProblem(w, status, code, detail)
+}
+
+func writeProblem(w http.ResponseWriter, status int, code, detail string) {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(status)
 	_ = json.MarshalWrite(w, struct {
 		Type   string `json:"type"`
 		Title  string `json:"title"`

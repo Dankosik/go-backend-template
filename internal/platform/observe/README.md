@@ -39,3 +39,9 @@ Use synthetic data with the verbose [local collector](../../../docs/operations.m
 The `http.server.request.duration`, `rpc.client.call.duration` and `rpc.server.call.duration` histograms show counts and latency. Group by `http.response.status_code` or `rpc.status_code`. Request IDs and idempotency keys stay out of labels. Exemplars are disabled.
 
 Pool metrics have no pool, host or database labels. Compare `pgxpool.acquired_connections` with `pgxpool.max_connections`. The cumulative `pgxpool.empty_acquire_wait_time` measures nanoseconds spent waiting on successful acquisitions. Check `pgxpool.canceled_acquires` separately for cancellations, including timeouts.
+
+## Adding a signal
+
+The wildcard view filters attributes before aggregation. Keep a restrictive fallback when introducing a specialized view. Unmatched instruments can otherwise use the SDK default and retain private labels. Extend [TestTransportTelemetry](telemetry_test.go) to check a permitted outcome and a private marker in the actual OTLP payload. Verify both the expected totals and the absence of unwanted labels.
+
+The current span limits discard links, events and attributes. If a public HTTP endpoint starts a fresh trace or a worker links a batch of messages, test the exported relationship as well as propagation. Review the link count, linked trace state and attributes before relaxing limits.

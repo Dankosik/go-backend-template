@@ -27,7 +27,7 @@ func TestOrdersGuard(t *testing.T) {
 				panic(secret)
 			}
 			return orders.Draft{}, orders.ErrProductNotFound
-		}), "buyer", time.Second)
+		}), grant("buyer"), time.Second)
 		h = otelhttp.NewHandler(server.GuardHTTP(h, 1, httpapi.GuardError), "POST /orders")
 		first := httptest.NewRecorder()
 		go func() {
