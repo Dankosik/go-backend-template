@@ -4,6 +4,8 @@ Template tags identify source snapshots. Track deployed service versions separat
 
 ## Unreleased
 
+- Use `just quick` for host-only feedback or `CHECK_JOBS=2 just check` for the full [validation matrix](docs/lint.md#check-modes) in two groups. Sequential checks remain the default.
+
 - Start with [native Go commands](README.md#start-with-go). Local checks reuse successful tests. Full verification checks the module cache, runs fresh tests and rejects edits to published migrations.
 - HTTP projects include handler tests and separate local configuration. A dirty source produces a preview revision. Use `just check-starter full` to rehearse a committed two-service project.
 - CI restores Go caches before tool installation. Rebuild with `just images` to record local image IDs. Verify new migration checksums from the extracted [evidence directory](docs/release.md#verifying-the-evidence).
