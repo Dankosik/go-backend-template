@@ -21,16 +21,16 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd
-        with:
-          version: "2026.12.8"
-          cache: false
       - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25
         with:
           path: |
             ~/go/pkg/mod
             ~/.cache/go-build
           key: test-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mise.toml', 'go.mod', 'go.sum') }}
+      - uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd
+        with:
+          version: "2026.12.8"
+          cache: false
       - name: Verify the PR merge commit against its base
         if: github.event_name == 'pull_request'
         env:

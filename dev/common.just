@@ -5,6 +5,7 @@ export GOTOOLCHAIN := "local"
 
 _tools:
     go version
+    go env GOMODCACHE GOCACHE
     just --version
     golangci-lint --version
     govulncheck -version
