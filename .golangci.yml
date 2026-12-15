@@ -10,9 +10,13 @@ linters:
       rules:
         business:
           files:
-            - "**/services/catalog/internal/catalog/*.go"
-            - "**/services/orders/internal/orders/*.go"
-            - "!$test"
+            - '**/services/catalog/internal/catalog/*.go'
+            - '**/services/catalog/internal/catalog/**/*.go'
+            - '**/services/orders/internal/orders/*.go'
+            - '**/services/orders/internal/orders/**/*.go'
+            - '**/services/*/internal/domain/*.go'
+            - '**/services/*/internal/domain/**/*.go'
+            - '!$test'
           deny:
             - pkg: example.com/shop/
               desc: Domain packages must not depend on adapters or generated types
@@ -26,7 +30,8 @@ linters:
               desc: Keep SQL in postgres
         platform:
           files:
-            - "**/internal/platform/**/*.go"
+            - '**/internal/platform/*.go'
+            - '**/internal/platform/**/*.go'
           deny:
             - pkg: example.com/shop/services/
               desc: The platform must not import services

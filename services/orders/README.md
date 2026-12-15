@@ -10,6 +10,8 @@ With mTLS, Orders verifies the Catalog server certificate against the host in `C
 
 ## Readiness and writes
 
+Orders maps a Catalog `DATA_LOSS` response to `502 invalid_catalog_reply` and still validates successful snapshots locally. Older Orders versions may report `503 catalog_unavailable` for that status. An oversized message rejected by the transport can also return 503. Upgrade Orders first for consistent diagnostics. Valid v1 snapshots and stored drafts use the same format in either rollout order.
+
 At startup and on `/readyz`, Orders checks `transaction_read_only` and runs `EXPLAIN` without `ANALYZE` for reads and inserts on one connection. A read-only session, a missing INSERT grant or removal of the unique constraint causes readiness to fail. The probe creates no draft.
 
 Planning can succeed with a deferrable unique constraint that `INSERT ... ON CONFLICT` cannot use at execution time. In `just integration`, [TestDraftConflictArbiter](internal/postgres/readiness_test.go) checks the migrated `UNIQUE (buyer_id, request_key) NOT DEFERRABLE` constraint and index state. Replay tests exercise real inserts.

@@ -201,6 +201,24 @@ post() {
         -d '{"product_id":"p1","expected_price_minor":1250,"currency":"RUB"}' "$ORDERS_URL/orders"
 }
 trace_id=$(openssl rand -hex 16)
+catalog_sql() {
+    compose exec -T db psql -U catalog_migrator -d catalog -v ON_ERROR_STOP=1 -c "$1"
+}
+catalog_sql "UPDATE public.products SET display_title=chr(9) WHERE id='p1'"
+[[ $(post "$project-blank") == 201 ]]
+jq -e '.item.title=="Tea"' "$scratch/body" >/dev/null
+catalog_sql "UPDATE public.products SET display_title=repeat('a',65536) WHERE id='p1'"
+[[ $(post "$project-large") == 201 ]]
+jq -e '.item.title=="Tea"' "$scratch/body" >/dev/null
+catalog_sql "UPDATE public.products SET title=repeat('a',65536), display_title=NULL WHERE id='p1'"
+[[ $(post "$project-invalid") == 502 ]]
+jq -e '.code=="invalid_catalog_reply"' "$scratch/body" >/dev/null
+[[ $(orders_sql "SELECT count(*) FROM public.drafts WHERE request_key='$project-invalid'") == 0 ]]
+seed_catalog .
+[[ $(post "$project-invalid") == 201 ]]
+jq -e '.item.title=="Tea 100 g"' "$scratch/body" >/dev/null
+echo "Catalog omitted invalid display titles and rejected an oversized required title before insertion."
+trace_id=$(openssl rand -hex 16)
 live_trace=$trace_id
 [[ $(post "$private_marker") == 201 ]]
 trace_id=$(openssl rand -hex 16)

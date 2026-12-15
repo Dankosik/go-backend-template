@@ -58,7 +58,7 @@ func Run(ctx context.Context) (err error) {
 		pgmetrics.Record(pool)
 	}
 	opts := []grpc.ServerOption{
-		grpc.MaxRecvMsgSize(64 << 10), grpc.MaxSendMsgSize(64 << 10),
+		grpc.MaxRecvMsgSize(64 << 10), grpc.MaxSendMsgSize(grpcserver.MaxResponseBytes),
 		grpc.MaxHeaderListSize(16 << 10), grpc.ConnectionTimeout(2 * time.Second),
 		grpc.StatsHandler(otelgrpc.NewServerHandler()),
 		grpc.UnaryInterceptor(limitRPC),

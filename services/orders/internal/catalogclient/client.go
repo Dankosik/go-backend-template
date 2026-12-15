@@ -59,6 +59,8 @@ func (c *Client) GetProduct(ctx context.Context, productID string) (orders.ItemS
 			return orders.ItemSnapshot{}, context.DeadlineExceeded
 		case code == codes.Canceled || errors.Is(err, context.Canceled):
 			return orders.ItemSnapshot{}, context.Canceled
+		case code == codes.DataLoss:
+			return orders.ItemSnapshot{}, orders.ErrInvalidCatalogReply
 		default:
 			return orders.ItemSnapshot{}, orders.ErrCatalogUnavailable
 		}
