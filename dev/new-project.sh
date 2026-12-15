@@ -8,9 +8,10 @@ destination=${3:?destination required}
 [[ ! -e $destination && ! -L $destination ]] || { echo "Destination already exists" >&2; exit 2; }
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-mkdir -p "$tmp"/{.github/workflows,build,dev,internal/platform/server}
+mkdir -p "$tmp"/{.github/workflows,build,dev,docs,internal/platform/server}
 cp .dockerignore .gitignore AGENTS.md LICENSE go.mod go.sum "$tmp/"
 cp build/Dockerfile "$tmp/build/"
+cp docs/runtime.md "$tmp/docs/"
 cp dev/starter/{README.md,justfile} "$tmp/"
 cp dev/{common.just,service.sh,boundaries.sh,new-service.sh,smoke.sh,evidence.sh} "$tmp/dev/"
 cp -R dev/http "$tmp/dev/"
