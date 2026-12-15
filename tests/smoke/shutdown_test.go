@@ -4,6 +4,7 @@ package smoke_test
 
 import (
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"io"
 	"net/http"
@@ -20,7 +21,7 @@ import (
 func checkShutdown(t *testing.T) {
 	scenario := required(t, "SMOKE_SHUTDOWN")
 	switch scenario {
-	case "drain", "forced":
+	case "drain", "forced", "runtime":
 	default:
 		t.Fatal("unknown shutdown scenario")
 	}
@@ -78,6 +79,17 @@ func checkShutdown(t *testing.T) {
 		<-done
 	}()
 	waitForInsert(t, ctx, tx, done, 1)
+	if scenario == "runtime" {
+		probe, cancel := context.WithTimeout(ctx, 3*time.Second)
+		second := post(probe, client, base, key+"-refused", tea)
+		cancel()
+		var problem struct {
+			Code string `json:"code"`
+		}
+		if second.err != nil || second.status != http.StatusServiceUnavailable || json.Unmarshal(second.body, &problem) != nil || problem.Code != "overloaded" {
+			t.Fatalf("expected 503 overloaded while the first INSERT was blocked, got %d, %v", second.status, second.err)
+		}
+	}
 	docker("kill", "--signal", "TERM", container)
 	waitForListenerClose(t, ctx, client, base)
 	select {
@@ -85,14 +97,14 @@ func checkShutdown(t *testing.T) {
 		t.Fatal("in-flight request ended before listener closure")
 	default:
 	}
-	if scenario == "drain" {
+	if scenario != "forced" {
 		if err := tx.Commit(ctx); err != nil {
 			t.Fatal("cannot release draft lock")
 		}
 	}
 	exit := docker("wait", container)
 	<-done
-	if scenario == "drain" {
+	if scenario != "forced" {
 		if exit != "0" {
 			t.Fatalf("drained process exited with %s", exit)
 		}

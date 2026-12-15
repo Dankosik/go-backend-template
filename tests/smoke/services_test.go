@@ -28,6 +28,9 @@ func TestServices(t *testing.T) {
 	case "telemetry":
 		t.Run("telemetry", checkTelemetry)
 		return
+	case "runtime":
+		t.Run("runtime", checkRuntime)
+		return
 	case "drafts":
 		t.Run("drafts", checkMatrixDrafts)
 		return
