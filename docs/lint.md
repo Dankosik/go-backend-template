@@ -20,6 +20,8 @@ In a Git checkout, the runner compares tracked and non-ignored untracked Go file
 - The explicit linter list includes tests. It checks error handling, nil flows, resource ownership, synchronization, security-sensitive calls and test reliability. The formatter uses plain gofmt. Generated findings are filtered by the standard generated header. Regenerate at the source. Handwritten consumers still receive all checks.
 - Keep error wrapping deliberate. Wrapping makes a cause observable to callers. Review intentionally discarded errors, especially writes, flushes and finalization. Check that contexts have the right parent and deadline. Verify shutdown and drain lifetimes with tests. Inspect rows errors after iteration and every path out of a transaction. A clean static run cannot prove cleanup, retry safety or absence of races.
 
+The required gosec rule `G602` catches some out-of-range slice accesses, such as reading `s[2]` after `s := make([]int, 2)`. Keep boundary tests for variable lengths. For example, `len(b) >= 4` still allows a panic at `b[4]` when the length is four. The analyzer can miss this without a caller that supplies a four-byte slice.
+
 ## Exceptions and review
 
 Use `just lint-review` for a separate, non-blocking review of explicit error discards, context propagation, shadowing, SQL and security findings. This [profile](../dev/golangci.review.yml) reports findings without failing on their count. Tool and configuration errors still fail the command. Do not apply findings mechanically or log raw errors to satisfy a rule.
