@@ -11,14 +11,15 @@ For a PR, GitHub checks the proposed merge commit against the PR base. To repeat
 | Command | Coverage |
 |---|---|
 | `shellcheck dev/*.sh`, `just doctor` | Check shell scripts, tool versions and Docker, Compose and Buildx availability. |
-| `just verify <base>` | Run `check`, `contracts <base>`, `lint-migrations <base>`, race tests, `integration`, the starter check, `images`, `smoke`, `smoke-runtime` and `security`. The last step runs govulncheck on Go code and Trivy on the images. HIGH or CRITICAL image findings fail the job. Tests with live dependencies use `-count=1`. |
-| `just smoke-runtime` | Compare the built shop images with and without [container limits](../dev/runtime.yaml) in a separate disposable stack. Run `just images` first. |
+| `just verify <base>` | Run static checks, `go mod verify`, fresh unit tests, `contracts <base>`, `lint-migrations <base>`, race tests, `integration`, starter verification, `images`, `smoke`, `smoke-runtime` and `security`. The last step runs govulncheck on Go code and Trivy on the images. HIGH or CRITICAL image findings fail the job. |
 | `just matrix <base>` | Build baseline images and apply the baseline migrations and seed. Create a draft before any upgrade. Rehearse all four Catalog and Orders pairings and rollback. For a standalone run, build candidate images first with `just images`. |
 | `just evidence` | Collect records in `bin/evidence/` from a clean tree. CI retains the artifact for seven days. |
 
 On a push to `main`, CI compares schemas with the pre-push commit. Each push has a distinct concurrency group, so a newer push cannot replace a queued or running check. Only superseded PR runs are canceled. An initial push with an all-zero previous SHA and a manual run use the checked-out revision. These runs skip `matrix`. Locally, `contracts` and `verify` default to `HEAD`. Pass the supported revision explicitly for compatibility checks.
 
-`just doctor` checks the active Go compiler against the mise pin and Docker builder in both projects. `just check` validates the workflow with actionlint, [build targets](add-service.md), formatting and dependencies. It runs `go vet` with and without the `integration,smoke` tags, golangci-lint with both tags, and regular tests. The [linter configuration](../.golangci.yml) enables depguard, bodyclose, errorlint and nilness.
+`just doctor` checks the active Go compiler against the mise pin and Docker builder in both projects. `just check` validates the workflow with actionlint, [build targets](add-service.md), imports, formatting and module tidiness. In the shop it runs `go vet` with and without the `integration,smoke` tags and golangci-lint with both tags. The [linter configuration](../.golangci.yml) enables depguard, bodyclose, errorlint and nilness.
+
+`just test <service>` and `just check` allow Go to reuse successful test results. Both `just verify` and `just pr` run the same static checks once, verify the module cache and force fresh unit and race tests with `-count=1`. Live dependency tests also force fresh execution. To repeat the runtime checks separately, build with `just images` and run `just smoke-runtime` for the [container limits](../dev/runtime.yaml) scenario.
 
 `just check-starter` generates, checks, builds, exercises and stops a separate HTTP project. Run `just check-starter full` before tagging. It commits the generated project in a temporary Git repository, adds a second service and runs the generated project's own `just pr` against its initial commit. It uses the installed tools. `just verify <base>` selects this longer path for changes to tooling, the platform, CI or generation inputs and runs the single-service check otherwise.
 

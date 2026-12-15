@@ -2,7 +2,14 @@
 set -euo pipefail
 
 module=$(go list -m -f '{{.Path}}')
-for tags in '' integration smoke integration,smoke; do
+full_tags=${1-integration,smoke}
+variants=('')
+if [[ $full_tags == *,* ]]; then
+    IFS=, read -r -a separate <<<"$full_tags"
+    variants+=("${separate[@]}")
+fi
+if [[ -n $full_tags ]]; then variants+=("$full_tags"); fi
+for tags in "${variants[@]}"; do
     go list -mod=readonly -tags "$tags" -f '{{.ImportPath}} {{join .Imports " "}}
 {{.ImportPath}}#test {{join .TestImports " "}} {{join .XTestImports " "}}' ./... |
         awk -v root="$module/" '
@@ -33,7 +40,7 @@ for tags in '' integration smoke integration,smoke; do
         }
         END { exit failed }
         '
-    if [[ $tags != integration,smoke ]]; then
+    if [[ $tags != "$full_tags" ]]; then
         golangci-lint run --enable-only depguard --build-tags "$tags" ./...
     fi
 done
