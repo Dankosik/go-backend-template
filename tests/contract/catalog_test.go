@@ -10,6 +10,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"os"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -43,7 +44,20 @@ func TestCatalog(t *testing.T) {
 		if !roots.AppendCertsFromPEM(pem) {
 			t.Fatal("invalid TLS_CA_FILE")
 		}
-		creds = credentials.NewTLS(&tls.Config{RootCAs: roots, Certificates: []tls.Certificate{pair}})
+		creds = credentials.NewTLS(&tls.Config{RootCAs: roots, Certificates: []tls.Certificate{pair}, MinVersion: tls.VersionTLS13})
+		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+		dialer := tls.Dialer{Config: &tls.Config{
+			RootCAs: roots, Certificates: []tls.Certificate{pair}, NextProtos: []string{"h2"},
+			MinVersion: tls.VersionTLS12, MaxVersion: tls.VersionTLS12,
+		}}
+		conn, err := dialer.DialContext(ctx, "tcp", target)
+		cancel()
+		if conn != nil {
+			_ = conn.Close()
+		}
+		if err == nil || !strings.Contains(err.Error(), "protocol version") {
+			t.Fatalf("expected a TLS 1.2 version rejection, got %v", err)
+		}
 	}
 	client := catalogClient(t, target, creds)
 	for _, tc := range []struct {
@@ -61,6 +75,12 @@ func TestCatalog(t *testing.T) {
 			if got.GetProductId() != tc.id || got.GetTitle() != tc.title || got.GetCurrency() != "RUB" ||
 				got.UnitPriceMinor == nil || got.GetUnitPriceMinor() != tc.price {
 				t.Fatalf("unexpected product snapshot: %v", got)
+			}
+			if tc.id == "free" && got.DisplayTitle != nil {
+				t.Fatal("expected an absent display title")
+			}
+			if tc.id == "p1" && os.Getenv("EXPECT_TITLE") == "Tea 100 g" && got.GetDisplayTitle() != "Tea 100 g" {
+				t.Fatal("expected the published display title")
 			}
 		})
 	}

@@ -14,7 +14,7 @@ Go's nested `internal` directories keep service internals private. [Depguard rul
 
 ## Choosing shared packages
 
-Depguard checks direct imports in the two example business packages and any service's `internal/domain`, including nested packages. Business tests are exempt. Other directories and transitive dependencies require review. Keep business decisions with the service that owns the data.
+Depguard checks direct imports in the two example business packages and any service's `internal/domain`, including nested packages. The `transports` rule keeps pgx, database/sql, platform pool helpers and the demo storage adapters out of `httpapi` and `grpcserver`. Register the import path of each new storage adapter there. Both rules exempt tests. Other directories and transitive dependencies require review. Keep business decisions with the service that owns the data.
 
 - `server.Load` reads the process profile, version, log level, admin address and startup and shutdown budgets. `logging.Logger` writes JSON through `log/slog` without the OpenTelemetry SDK or PostgreSQL.
 - Services using PostgreSQL call `pg.LoadSettings` and pass the DSN and connection limit to `pg.Open` or `pg.OpenVerified`. Other services can skip database configuration entirely.
