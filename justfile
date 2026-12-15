@@ -54,6 +54,9 @@ generate:
 contracts base="HEAD":
     @bash dev/contracts.sh "$1"
 
+lint-migrations base="HEAD":
+    @bash dev/lint-migrations.sh "$1" || echo '::warning::Squawk could not finish reviewing new migrations.' >&2
+
 integration:
     @bash dev/test-stack.sh integration
 
@@ -76,6 +79,7 @@ rehearse plan:
 verify base="HEAD":
     just _fresh
     just contracts "$1"
+    just lint-migrations "$1"
     go test -count=1 -race ./...
     just integration
     @bash dev/check-starter.sh auto "$1"

@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"log"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -16,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"example.com/shop/internal/platform/logtest"
 	"example.com/shop/internal/platform/observe"
 	"example.com/shop/internal/platform/pg"
 	"example.com/shop/internal/platform/pgmetrics"
@@ -65,10 +65,7 @@ func TestBusyPoolSignals(t *testing.T) {
 	}
 	defer pool.Close()
 	var warnings bytes.Buffer
-	defer log.SetOutput(log.Writer())
-	defer log.SetFlags(log.Flags())
-	defer slog.SetDefault(slog.Default())
-	slog.SetDefault(slog.New(slog.NewTextHandler(&warnings, &slog.HandlerOptions{Level: slog.LevelWarn})))
+	logtest.SetDefault(t, slog.New(slog.NewTextHandler(&warnings, &slog.HandlerOptions{Level: slog.LevelWarn})))
 	pgmetrics.Record(pool)
 	if warnings.Len() > 0 {
 		t.Fatal("unexpected warning during metric registration")

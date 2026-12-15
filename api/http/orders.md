@@ -20,6 +20,8 @@ The local profile uses one server-selected buyer. Neither headers nor query para
 - `expected_price_minor` is a JSON integer between 0 and 9223372036854775807 in minor units. Send an explicit zero for a free product. Missing, null, quoted, fractional and exponent forms are invalid.
 - `currency` is three uppercase ASCII letters. Catalog currently quotes RUB in kopecks. A different well-formed currency yields `409 price_changed` on a new draft.
 
+If Orders rejects a request before reading a nonempty or chunked HTTP/1 body, it sends the problem response and closes the connection without waiting for the upload. Normal errors after a complete read allow connection reuse. If a handler panics before sending a response, Orders closes HTTP/1 connections with an announced body even if the body was already read. Bodyless requests and HTTP/2 streams retain normal connection reuse.
+
 ## Confirmation and replay
 
 After a confirmed write, Orders returns `201 Created`, `Content-Type: application/json` and `Cache-Control: no-store`. The sample uses the local fixture after `just seed` with an illustrative ID.

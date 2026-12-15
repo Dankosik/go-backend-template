@@ -11,7 +11,7 @@ For a PR, GitHub checks the proposed merge commit against the PR base. To repeat
 | Command | Coverage |
 |---|---|
 | `shellcheck dev/*.sh`, `just doctor` | Check shell scripts, tool versions and Docker, Compose and Buildx availability. |
-| `just verify <base>` | Run static checks, `go mod verify`, fresh unit tests, `contracts <base>`, race tests, `integration`, starter verification, `images`, `smoke`, `smoke-runtime` and `security`. The last step runs govulncheck on Go code and Trivy on the images. HIGH or CRITICAL image findings fail the job. |
+| `just verify <base>` | Run static checks, `go mod verify`, fresh unit tests, `contracts <base>`, `lint-migrations <base>`, race tests, `integration`, starter verification, `images`, `smoke`, `smoke-runtime` and `security`. The last step runs govulncheck on Go code and Trivy on the images. HIGH or CRITICAL image findings fail the job. |
 | `just matrix <base>` | Build baseline images and apply the baseline migrations and seed. Create a draft before any upgrade. Rehearse all four Catalog and Orders pairings and rollback. For a standalone run, build candidate images first with `just images`. |
 | `just evidence` | Collect records in `bin/evidence/` from a clean tree. CI retains the artifact for seven days. |
 
@@ -32,6 +32,14 @@ The runtime scenario starts the same Catalog and Orders images twice. The second
 On Go 1.27 the limited process should report the smaller of two and the control's processor count. Use a runner with more than two available CPUs to demonstrate the reduction. On smaller runners the test reports that CPU quota detection is inconclusive and still exercises the remaining checks.
 
 With `MAX_IN_FLIGHT=1`, a blocked Orders insert must cause another request to return `503 overloaded`. The admitted write must finish during SIGTERM drain. These checks cover behavior under constraints. Measure service latency and capacity separately.
+
+### Review new migrations
+
+Run `just lint-migrations <base>` to review files added under `services/*/migrations/*.sql` since the base. The default base is `HEAD`, which includes staged and untracked additions in the review. With no additions, the command skips [Squawk](https://squawkhq.com/docs/safe_migrations) entirely. Otherwise mise runs version 2.70.0 on demand.
+
+The [check](../dev/lint-migrations.sh) reads the Goose `Up` section, respects `NO TRANSACTION` and targets the PostgreSQL version in Compose. Review `Down` separately. Check warnings for blocking indexes, required columns and missing timeouts against the populated database and the previous service version.
+
+**Squawk is advisory.** Findings and an unavailable tool produce warnings and let verification continue. A green build alone cannot confirm that lint ran. Goose still applies migrations. The [matrix](#checking-stored-data-and-rollback) still enforces migration history and compatibility.
 
 ### Checking stored data and rollback
 

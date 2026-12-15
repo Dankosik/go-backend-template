@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"log/slog"
 	"net"
 	"net/http"
@@ -19,6 +18,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"example.com/shop/internal/platform/logtest"
 	"example.com/shop/services/orders/internal/httpapi"
 	"example.com/shop/services/orders/internal/orders"
 )
@@ -243,13 +243,7 @@ func TestMountedRoutes(t *testing.T) {
 func captureLogs(t *testing.T, level slog.Level) *bytes.Buffer {
 	t.Helper()
 	var logs bytes.Buffer
-	previous, writer, flags := slog.Default(), log.Writer(), log.Flags()
-	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: level})))
-	t.Cleanup(func() {
-		slog.SetDefault(previous)
-		log.SetOutput(writer)
-		log.SetFlags(flags)
-	})
+	logtest.SetDefault(t, slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: level})))
 	return &logs
 }
 
