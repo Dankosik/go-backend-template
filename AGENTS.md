@@ -1,5 +1,7 @@
 # Project rules
 
+**Think like a maintainer.** You are responsible for the code you write and the decisions you make. Exercise independent engineering judgment. Make choices as if you will be the one maintaining, debugging, and evolving this project for years to come.
+
 - Write everything in English.
 - No comments in handwritten code or tests. Express invariants through names, types and tests. Keep rationale in docs. Delete commented-out code. Preserve tool directives and never edit generated files by hand.
 - Prefer idiomatic Go and maintained libraries over custom implementations. Preserve service boundaries and wire compatibility.
