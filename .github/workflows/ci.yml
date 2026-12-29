@@ -27,7 +27,7 @@ jobs:
             ~/go/pkg/mod
             ~/.cache/go-build
           key: test-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mise.toml', 'go.mod', 'go.sum') }}
-      - uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd
+      - uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d
         with:
           version: "2026.12.8"
           cache: false
